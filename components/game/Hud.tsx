@@ -21,7 +21,8 @@ export default function Hud({ onProfile }: { onProfile: () => void }) {
   const feedback = useGame((s) => s.feedback);
   const pointerLocked = useGame((s) => s.pointerLocked);
   const stamps = useGame((s) => s.stamps);
-  const busy = useGame((s) => !!s.workout || !!s.portalNext || s.profilePanel);
+  const bossBest = useGame((s) => s.bossBest);
+  const busy = useGame((s) => !!s.workout || !!s.boss || !!s.portalNext || s.profilePanel);
   const soundOn = useGame((s) => s.settings.sound);
   const setSettings = useGame((s) => s.setSettings);
   const mapOpen = useGame((s) => s.mapOpen);
@@ -107,7 +108,7 @@ export default function Hud({ onProfile }: { onProfile: () => void }) {
                   {currentZone === "entry" ? "MAIN FLOOR" : currentZone === "exit" ? "ABOUT US" : zoneName}
                 </motion.p>
                 <p className="mt-2 text-sm font-medium text-white">
-                  {stamps.length < CIRCUIT.length ? "Train once in every zone" : objective}
+                  {stamps.length < CIRCUIT.length ? "Train once in every zone" : bossBest === null ? "Take the final lift on the main stage" : objective}
                 </p>
                 <div className="mt-1.5 flex gap-1" aria-label={`Circuit ${stamps.length} of ${CIRCUIT.length}`}>
                   {CIRCUIT.map((z) => (

@@ -6,6 +6,7 @@ import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { IS_MOBILE, useGame, type Quality } from "../store";
 import CameraRig from "./CameraRig";
+import BossShow from "./BossShow";
 import Crowd from "./Crowd";
 import Fx from "./Fx";
 import GymWorld from "./GymWorld";
@@ -60,6 +61,7 @@ export default function GameScene({ onReady }: { onReady: () => void }) {
       <Crowd />
       <GymWorld key={String(q.shadows)} baked={!q.shadows} />
       <Fx />
+      <BossShow />
       <CameraRig />
 
       <ambientLight intensity={LIGHT.fill.power} color={LIGHT.fill.color} />

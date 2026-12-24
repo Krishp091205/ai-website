@@ -30,12 +30,12 @@ export default function ProfileScreen({
   };
 
   return (
-    <div className="absolute inset-0 z-[58] flex items-center justify-center">
+    <div className="absolute inset-0 z-[58] flex overflow-y-auto overscroll-contain px-3 py-6">
       <motion.div
         initial={{ opacity: 0, scale: 0.92, filter: "blur(6px)" }}
         animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
         transition={{ duration: 0.8, ease: "easeOut" }}
-        className="hud-panel w-[92vw] max-w-4xl rounded-sm p-8 sm:p-12"
+        className="hud-panel m-auto w-full max-w-4xl rounded-sm p-6 sm:p-12"
       >
         <div className="flex items-start justify-between">
           <motion.div

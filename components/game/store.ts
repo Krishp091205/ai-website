@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { CIRCUIT, PROPS } from "./level";
-import { BEATS, live, ripple, set as rhythm, type Judge } from "./live";
+import { BEATS, boss, live, ripple, set as rhythm, type BossPhase, type Judge } from "./live";
 import { sound } from "./sound";
 
 export type Screen = "intro" | "profile" | "gym";
@@ -116,6 +116,12 @@ interface GameState {
   mapOpen: boolean;
   setMapOpen: (v: boolean) => void;
   workout: WorkoutView | null;
+  /** the final lift, when it is running */
+  boss: { phase: BossPhase; time: number; best: boolean } | null;
+  bossBest: number | null;
+  startBoss: () => void;
+  winBoss: () => void;
+  closeBoss: () => void;
   stamps: WorldZoneId[];
   beginWorkout: (index: number, p: { label: string; sub: string; xp: number; kind: typeof rhythm.kind }) => void;
   judgeRep: (j: Judge) => void;
@@ -131,6 +137,9 @@ interface GameState {
 }
 
 const LEVEL_THRESHOLDS = [500, 1200, 2400, 4000, 6000, 8500, 12000, 17000, 24000];
+
+/** Reps out of ten that count as clearing a zone. */
+export const CLEAR_REPS = 4;
 
 /** XP needed to leave a level. */
 export function xpForLevel(level: number) {
@@ -201,6 +210,7 @@ export const useGame = create<GameState>((set, get) => ({
       portalOpen: null,
       portalNext: null,
       workout: null,
+      boss: null,
       profilePanel: false,
       gymEntries: screen === "gym" ? get().gymEntries + 1 : get().gymEntries,
     }),
@@ -251,6 +261,34 @@ export const useGame = create<GameState>((set, get) => ({
 
   workout: null,
   stamps: [],
+  boss: null,
+  bossBest: null,
+
+  startBoss: () => {
+    rhythm.active = false;
+    Object.assign(boss, { phase: "intro", t: 0, power: 0, shown: 0, time: 0, beat: 0 });
+    live.x = live.z = 0;
+    live.face = live.yaw = -Math.PI / 2;
+    sound.blackout();
+    set({ boss: { phase: "intro", time: 0, best: false }, workout: null, interaction: null, interactingId: null });
+  },
+
+  winBoss: () => {
+    const s = get();
+    const time = Math.round(boss.time * 10) / 10;
+    const best = s.bossBest === null || time < s.bossBest;
+    const res = applyXp(s.level, s.xp, 300);
+    set({
+      boss: { phase: "win", time, best },
+      bossBest: best ? time : s.bossBest,
+      xp: res.xp,
+      level: res.level,
+      streak: s.streak + 1,
+    });
+    if (res.leveled) window.setTimeout(() => get().notify("LEVEL UP!", "#ffc93c"), 900);
+  },
+
+  closeBoss: () => set({ boss: null }),
 
   notify: (text, accent) => {
     const id = Date.now() + Math.random();
@@ -314,10 +352,11 @@ export const useGame = create<GameState>((set, get) => ({
     const score =
       w.marks.reduce((n, m) => n + (m === "perfect" ? 1 : m === "good" ? 0.6 : 0), 0) / BEATS;
     const grade = score >= 0.88 ? "S" : score >= 0.68 ? "A" : score >= 0.4 ? "B" : "C";
-    const stamped = CIRCUIT.includes(zone) && !s.stamps.includes(zone);
+    const reps = w.marks.filter((m) => m !== "miss").length;
+    const stamped = reps >= CLEAR_REPS && CIRCUIT.includes(zone) && !s.stamps.includes(zone);
     const stamps = stamped ? [...s.stamps, zone] : s.stamps;
     const circuitDone = stamped && stamps.length === CIRCUIT.length;
-    const gained = Math.round(w.xp * (1 + score)) + (circuitDone ? 250 : 0);
+    const gained = Math.round(reps ? w.xp * (1 + score) : 0) + (circuitDone ? 250 : 0);
     const res = applyXp(s.level, s.xp, gained);
     set({
       xp: res.xp,
@@ -340,7 +379,7 @@ export const useGame = create<GameState>((set, get) => ({
   },
 
   resetProgression: () =>
-    set({ level: 27, fitnessScore: 87, xp: 4820, streak: 4, missions: {}, visitedZones: [], stamps: [] }),
+    set({ level: 27, fitnessScore: 87, xp: 4820, streak: 4, missions: {}, visitedZones: [], stamps: [], bossBest: null }),
 
   acceptMission: (id, xpReward) => {
     const s = get();

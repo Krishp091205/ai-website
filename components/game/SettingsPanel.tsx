@@ -53,7 +53,7 @@ export default function SettingsPanel({
           }}
           aria-label="Close menu"
         >
-          ESC ✕
+          Close
         </button>
       </div>
 

@@ -51,3 +51,22 @@ export function ripple(power: number) {
   live.rippleAge = 0;
   live.ripplePower = power;
 }
+
+export type BossPhase = "intro" | "lift" | "freeze" | "win";
+
+/** The final lift. Mash to raise the bar; `power` is how far up it is. */
+export const boss = {
+  phase: "intro" as BossPhase,
+  /** seconds in this phase */
+  t: 0,
+  power: 0,
+  /** smoothed, for posing */
+  shown: 0,
+  /** seconds spent lifting */
+  time: 0,
+  beat: 0,
+  /** 0 lights on, 1 blackout */
+  dark: 0,
+};
+
+export const BOSS_KG = 300;

@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { PROPS } from "../level";
-import { live, set as rhythm } from "../live";
+import { boss, live, set as rhythm } from "../live";
 import { MOTION_PREF, useGame } from "../store";
 import Athlete, { type Drive, type Look } from "./Athlete";
 import { Blob } from "./Crowd";
@@ -43,6 +43,21 @@ export default function Player() {
         exercise(p, "deadlift", rep, t, 0.4);
         return { kind: "deadlift", snap: 22 };
       }
+      if (st.boss) {
+        const up = boss.phase === "freeze" || boss.phase === "win" ? 1 : boss.shown;
+        // dropped the bar a moment after lockout: celebrate
+        if (boss.phase === "win" && boss.t > 1.5) {
+          cheer(p, t);
+          return { kind: null, snap: 10 };
+        }
+        exercise(p, "deadlift", Math.acos(1 - 2 * up) / (Math.PI * 2), t, 1);
+        const shake = MOTION_PREF || boss.phase !== "lift" ? 0 : 0.012 + up * 0.03;
+        p.shL += Math.sin(t * 61) * shake;
+        p.shR += Math.sin(t * 67) * shake;
+        p.torso += Math.sin(t * 53) * shake * 0.6;
+        p.head += Math.sin(t * 47) * shake;
+        return { kind: "deadlift", snap: 34, bend: boss.phase === "intro" ? 0 : 0.035 + up * 0.075 };
+      }
       if (st.workout) {
         const kind = PROPS[rhythm.index].kind;
         if (st.workout.result) {
@@ -74,7 +89,7 @@ export default function Player() {
   return (
     <group ref={g}>
       <group ref={shadow}><Blob r={0.6} /></group>
-      <Athlete look={LOOK} drive={drive} scale={1.05} />
+      <Athlete look={LOOK} drive={drive} scale={1.05} hero />
     </group>
   );
 }

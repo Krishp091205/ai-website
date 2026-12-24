@@ -152,6 +152,52 @@ class SoundManager {
     this.tone(110, 0.2, "square", 0.05);
   }
 
+  private boom(from: number, to: number, dur: number, gain: number) {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Breakers going off, one bank of lights after another. */
+  blackout() {
+    if (!this.enabled || !this.ensure()) return;
+    this.boom(95, 34, 0.5, 0.5);
+    this.noise(0.12, 0.2, 500, "lowpass");
+  }
+
+  spotlight() {
+    if (!this.enabled || !this.ensure()) return;
+    this.boom(150, 48, 0.35, 0.5);
+    this.tone(1900, 0.12, "square", 0.025);
+  }
+
+  heart(power: number) {
+    if (!this.enabled || !this.ensure()) return;
+    this.boom(78 + power * 40, 40, 0.2, 0.42);
+  }
+
+  strain(power: number) {
+    if (!this.enabled || !this.ensure()) return;
+    this.tone(90 + power * 320, 0.09, "sawtooth", 0.035 + power * 0.03);
+  }
+
+  /** Lockout: sub drop, plates, brass chord, then the room going off. */
+  lockout() {
+    if (!this.enabled || !this.ensure()) return;
+    this.boom(130, 26, 1.6, 0.75);
+    this.noise(0.35, 0.3, 900, "bandpass");
+    [196, 293.7, 392, 493.9, 784].forEach((n, i) => this.tone(n, 1.8, i < 3 ? "sawtooth" : "triangle", 0.055, i * 0.02));
+    this.noise(3.4, 0.22, 1300, "bandpass");
+  }
+
   step(sprint: boolean) {
     if (this.enabled) this.noise(0.06, sprint ? 0.13 : 0.08, 320, "lowpass");
   }

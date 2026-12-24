@@ -3,11 +3,11 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { COLLISION_MAP, PROPS, ROOM_BY_ID, STAGE, TERMINALS } from "./level";
+import { CIRCUIT, COLLISION_MAP, PROPS, ROOM_BY_ID, STAGE, TERMINALS } from "./level";
 import { IS_MOBILE, useGame, type WorldZoneId } from "./store";
 import { useInput } from "./input";
 import { sound } from "./sound";
-import { BEATS, GOOD_WINDOW, PERFECT_WINDOW, live, set as rhythm } from "./live";
+import { BEATS, BOSS_KG, GOOD_WINDOW, PERFECT_WINDOW, boss, live, ripple, set as rhythm } from "./live";
 import { LIFT_Y } from "./three/poses";
 
 const RADIUS = 0.45;
@@ -78,7 +78,66 @@ function tickWorkout(dt: number) {
   }
 }
 
+function toPhase(phase: typeof boss.phase) {
+  boss.phase = phase;
+  boss.t = 0;
+  const b = useGame.getState().boss;
+  if (b) useGame.setState({ boss: { ...b, phase } });
+}
+
+/** One heave on the bar. Harder near the top. */
+function heave() {
+  if (boss.phase !== "lift") return;
+  boss.power = Math.min(1, boss.power + 0.076 * (1 - 0.35 * boss.power));
+  live.punch = Math.max(live.punch, 0.25 + boss.power * 0.3);
+  sound.strain(boss.power);
+  if (boss.power >= 0.985) {
+    boss.power = 1;
+    toPhase("freeze");
+  }
+}
+
+function tickBoss(dt: number) {
+  boss.t += dt;
+  const before = boss.t - dt;
+  if (boss.phase === "intro") {
+    if (before < 1 && boss.t >= 1) {
+      sound.spotlight();
+      live.punch = 0.8;
+    }
+    if (boss.t > 3.1) toPhase("lift");
+  } else if (boss.phase === "lift") {
+    if (boss.power > 0) boss.time += dt;
+    // gravity eases off over time, so slower tappers still get there
+    const ease = Math.max(0.15, 1 - Math.max(0, boss.time - 6) * 0.1);
+    boss.power = Math.max(0, boss.power - (0.09 + 0.11 * boss.power) * ease * dt);
+    boss.beat += dt * (1.3 + boss.power * 2);
+    if (boss.beat > 1) {
+      boss.beat -= 1;
+      sound.heart(boss.power);
+    }
+  } else if (boss.phase === "freeze" && boss.t > 0.34) {
+    toPhase("win");
+    useGame.getState().winBoss();
+    live.punch = 2.4;
+    ripple(2.2);
+    sound.lockout();
+    try {
+      navigator.vibrate?.([60, 40, 160]);
+    } catch {
+      /* unsupported */
+    }
+  } else if (boss.phase === "win" && before < 1.5 && boss.t >= 1.5) {
+    // the bar comes down
+    live.punch = 1.6;
+    ripple(1.4);
+    sound.blackout();
+  }
+  boss.shown += (boss.power - boss.shown) * (1 - Math.exp(-dt * 12));
+}
+
 export function pressBeat() {
+  if (useGame.getState().boss) return heave();
   if (!rhythm.active || rhythm.judged) return;
   const off = Math.abs(rhythm.t - rhythm.nextAt);
   if (off > rhythm.period * 0.55) return; // far too early: ignore, do not punish
@@ -101,6 +160,16 @@ export default function PlayerController() {
       return;
     }
     if (st.portalNext) {
+      live.speed = 0;
+      vel.current.set(0, 0, 0);
+      input.drain();
+      return;
+    }
+
+    boss.dark += ((st.boss && boss.phase !== "win" ? 1 : 0) - boss.dark) * (1 - Math.exp(-dt * (st.boss && boss.phase !== "win" ? 14 : 5)));
+    if (st.boss) {
+      tickBoss(dt);
+      live.y = STAGE.h;
       live.speed = 0;
       vel.current.set(0, 0, 0);
       input.drain();
@@ -220,12 +289,13 @@ export default function PlayerController() {
     const id = t < 0 ? null : String(t);
     if (t !== target.current || id !== st.interactingId) {
       target.current = t;
-      const label = t < 0 ? null : t < PROPS.length ? PROPS[t].label : `OPEN ${TERMINALS[t - PROPS.length].label}`;
+      const label = t < 0 ? null : t === 0 && st.stamps.length >= CIRCUIT.length ? `FINAL LIFT, ${BOSS_KG} KG` : t < PROPS.length ? PROPS[t].label : `OPEN ${TERMINALS[t - PROPS.length].label}`;
       st.setInteraction(id, label);
     }
     if (input.interact && t >= 0) {
       sound.whoosh();
       if (t >= PROPS.length) st.openPortal(TERMINALS[t - PROPS.length].id);
+      else if (t === 0 && st.stamps.length >= CIRCUIT.length) st.startBoss();
       else st.beginWorkout(t, PROPS[t]);
     }
     input.drain();
@@ -239,7 +309,7 @@ export default function PlayerController() {
       if (st.screen !== "gym" || st.portalNext || st.mapOpen) return;
       const k = e.key.toLowerCase();
       const input = useInput.getState();
-      if (st.workout) {
+      if (st.workout || st.boss) {
         if (!down || e.repeat) return;
         if (k === "e" || k === " ") {
           e.preventDefault();
@@ -283,7 +353,7 @@ export default function PlayerController() {
     let drag = false;
     const down = (e: MouseEvent) => {
       const st = useGame.getState();
-      if (st.screen !== "gym" || st.portalNext || st.mapOpen || st.workout || st.profilePanel) return;
+      if (st.screen !== "gym" || st.portalNext || st.mapOpen || st.workout || st.boss || st.profilePanel) return;
       if ((e.target as HTMLElement).closest?.("button, a, input, [role=dialog]")) return;
       drag = true;
       try {

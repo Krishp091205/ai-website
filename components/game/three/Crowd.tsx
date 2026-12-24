@@ -29,7 +29,7 @@ interface Member {
 }
 
 const E = -Math.PI / 2;
-const MEMBERS: Member[] = [
+export const MEMBERS: Member[] = [
   // a class working in unison under the west windows
   { p: [-31, 0, -3.6], rot: E, do: "jack", look: { skin: "#a86a42", hair: HAIR[0], top: teal, shorts: "#2c2620", shoes: coral }, phone: true },
   { p: [-32, 0, 0], rot: E, do: "jack", look: { skin: "#e0a878", hair: HAIR[1], top: coral, shorts: "#352d50", shoes: gold, band: gold }, scale: 0.94, phone: true },

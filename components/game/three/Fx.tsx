@@ -6,7 +6,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { PROPS } from "../level";
-import { live, set as rhythm } from "../live";
+import { boss, live, set as rhythm } from "../live";
 import { MOTION_PREF, nextStation, useGame } from "../store";
 import { INK, TOON, ZONE_TOON } from "./toon";
 
@@ -47,8 +47,11 @@ function Chips() {
     const marks = w?.marks.length ?? 0;
     if (marks > s.marks && w!.marks[marks - 1] === "perfect") burst(9, 3.2, 2.2);
     s.marks = marks;
-    const done = !!w?.result && w.result.grade !== "C";
+    const show = useGame.getState().boss;
+    const done = (!!w?.result && w.result.grade !== "C") || (!!show && boss.phase === "win");
     if (done && !s.done) burst(N, 6.5, 3.4);
+    // keep it raining for the champion
+    if (show && boss.phase === "win" && boss.t < 7) burst(2, 7.5, 4.5);
     s.done = done;
     bits.forEach((b, i) => {
       if (b.life > 0) {
@@ -84,7 +87,7 @@ function Shock() {
     const m = ref.current;
     if (!m) return;
     const t = live.rippleAge / 0.5;
-    m.visible = t < 1 && !MOTION_PREF && !!useGame.getState().workout;
+    m.visible = t < 1 && !MOTION_PREF && (!!useGame.getState().workout || !!useGame.getState().boss);
     if (!m.visible) return;
     m.position.set(live.x, live.y + 0.03, live.z);
     m.scale.setScalar(0.7 + (1 - Math.pow(1 - t, 3)) * 2.3 * Math.min(1.2, live.ripplePower));
@@ -106,10 +109,12 @@ function Waypoint() {
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), []);
   useFrame(({ clock }) => {
     const st = useGame.getState();
-    const i = nextStation(st.stamps);
+    const next = nextStation(st.stamps);
+    // circuit done: point at the stage until the final lift is won
+    const i = next < 0 && st.bossBest === null ? 0 : next;
     const o = g.current;
     if (!o) return;
-    o.visible = i >= 0 && st.screen === "gym" && !st.workout;
+    o.visible = i >= 0 && st.screen === "gym" && !st.workout && !st.boss;
     if (!o.visible) return;
     const p = PROPS[i];
     const t = MOTION_PREF ? 0 : clock.elapsedTime;

@@ -683,6 +683,7 @@ html[data-cb="true"] .text-glow {
 }
 .result-actions > button {
   flex: 1;
+  padding-inline: 0.8rem;
 }
 
 /* Touch -------------------------------------------------------------------- */
@@ -832,4 +833,152 @@ html[data-cb="true"] .text-glow {
 :is([class*="text-[8px]"], [class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"]) {
   font-size: 13px;
   letter-spacing: 0.02em;
+}
+
+/* Comic speed lines, aimed at the lifter ----------------------------------- */
+.rush {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 48%,
+    transparent 0 3.1deg,
+    rgba(255, 244, 214, 0.75) 3.1deg 3.6deg,
+    transparent 3.6deg 7.4deg,
+    rgba(11, 9, 8, 0.8) 7.4deg 8.3deg,
+    transparent 8.3deg 13deg
+  );
+  -webkit-mask-image: radial-gradient(ellipse at 50% 48%, transparent 44%, #000 92%);
+  mask-image: radial-gradient(ellipse at 50% 48%, transparent 44%, #000 92%);
+  animation: rush 0.45s steps(3) infinite;
+  transition: opacity 0.25s ease;
+}
+@keyframes rush {
+  to {
+    transform: rotate(9deg) scale(1.06);
+  }
+}
+
+/* Final lift --------------------------------------------------------------- */
+.boss-title {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9vh 16px 7vh;
+  text-align: center;
+}
+.boss-word,
+.boss-kg {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: #fff;
+  text-shadow: 0.04em 0.04em 0 var(--ink);
+  font-size: clamp(4rem, 15vw, 11rem);
+}
+.boss-kg {
+  color: var(--accent);
+}
+.boss-pull {
+  position: absolute;
+  inset: auto 0 max(6vh, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 0 24px;
+}
+.boss-cta {
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 7vw, 4.6rem);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 3px 3px 0 var(--ink);
+  animation: mash 0.24s ease-in-out infinite alternate;
+}
+@keyframes mash {
+  to {
+    transform: scale(1.09);
+  }
+}
+.boss-bar {
+  width: min(560px, 100%);
+  height: 34px;
+  border: 4px solid var(--ink);
+  border-radius: 10px;
+  background: rgba(27, 22, 41, 0.92);
+  box-shadow: 0 0 0 2px rgba(255, 244, 214, 0.6);
+  overflow: hidden;
+}
+.boss-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--pop), var(--accent));
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.boss-champ {
+  position: absolute;
+  inset: 7vh 0 auto;
+  text-align: center;
+  color: var(--accent);
+  font-size: min(17vw, 20vh, 11rem);
+}
+
+/* A phone held sideways ---------------------------------------------------- */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  .start-screen {
+    padding-block: 16px;
+  }
+  .start-main h1 {
+    font-size: 19vh;
+  }
+  .start-lede {
+    margin-top: 0.5rem;
+    font-size: 15px;
+    line-height: 1.4;
+    max-width: 52ch;
+  }
+  .start-actions {
+    margin-top: 0.7rem;
+  }
+  .start-links {
+    position: absolute;
+    right: 24px;
+    bottom: 0;
+    margin: 0;
+  }
+  .radar {
+    zoom: 0.8;
+  }
+  .hud-prompt {
+    bottom: 18px;
+  }
+  .touch-actions {
+    bottom: 16px;
+  }
+  .set-bottom {
+    inset: auto 8vw 6vh auto;
+    gap: 34px;
+  }
+  .result {
+    padding: 14px 18px;
+    gap: 10px 18px;
+    bottom: 14px;
+  }
+  .result-grade {
+    width: 78px;
+    height: 78px;
+    font-size: 54px;
+  }
+  .result .btn-primary,
+  .result .btn-ghost {
+    min-height: 46px;
+    padding-block: 0.5rem;
+  }
 }

@@ -7,7 +7,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { EquipmentKind } from "../level";
 import { Builder, type Built } from "./build";
-import { barbell, dumbbell, kettlebell } from "./gear";
+import { barbell, bossHalf, dumbbell, kettlebell } from "./gear";
 import { JOINTS, newPose, type Pose } from "./poses";
 import { TOON, glowMaterial, inkMaterial, toonMaterial } from "./toon";
 
@@ -82,7 +82,7 @@ function body(l: Look) {
   };
 }
 
-let held: Record<"bar" | "bell" | "kettle" | "med" | "grip", Built> | null = null;
+let held: Record<"bar" | "bell" | "kettle" | "med" | "grip" | "bossL" | "bossR", Built> | null = null;
 function heldGear() {
   return (held ??= {
     bar: make((b) => barbell(b)),
@@ -92,18 +92,26 @@ function heldGear() {
       b.ball(0.17, TOON.coral);
       b.ring(0.171, 0.012, TOON.cream, { ink: false });
     }),
+    bossL: make((b) => bossHalf(b, -1)),
+    bossR: make((b) => bossHalf(b, 1)),
     grip: make((b) => b.cyl(0.022, 0.022, 0.5, TOON.steel, { r: [0, 0, Math.PI / 2], seg: 8 })),
   });
 }
 
 /** Writes the pose for this frame and returns what the hands are holding. */
-export type Drive = (p: Pose, dt: number, t: number) => { kind: EquipmentKind | null; snap?: number };
+export type Drive = (p: Pose, dt: number, t: number) => { kind: EquipmentKind | null; snap?: number; bend?: number };
 
 const A = new THREE.Vector3();
 const B = new THREE.Vector3();
 
-export default function Athlete({ look, drive, ink = true, scale = 1 }: { look: Look; drive: Drive; ink?: boolean; scale?: number }) {
-  const geo = useMemo(() => body(look), [look]);
+const bodies = new WeakMap<Look, ReturnType<typeof body>>();
+function bodyOf(l: Look) {
+  if (!bodies.has(l)) bodies.set(l, body(l));
+  return bodies.get(l)!;
+}
+
+export default function Athlete({ look, drive, ink = true, scale = 1, hero = false }: { look: Look; drive: Drive; ink?: boolean; scale?: number; hero?: boolean }) {
+  const geo = bodyOf(look);
   const g = heldGear();
   const cur = useMemo(() => newPose(), []);
   const next = useMemo(() => newPose(), []);
@@ -117,7 +125,7 @@ export default function Athlete({ look, drive, ink = true, scale = 1 }: { look: 
     const dt = Math.min(raw, 0.05);
     const o = n.current;
     if (!o.root) return;
-    const { kind, snap = 16 } = drive(next, dt, clock.elapsedTime);
+    const { kind, snap = 16, bend } = drive(next, dt, clock.elapsedTime);
     // ease every joint toward its target so any move can interrupt any other
     const k = first.current ? 1 : 1 - Math.exp(-dt * snap);
     first.current = false;
@@ -145,7 +153,12 @@ export default function Athlete({ look, drive, ink = true, scale = 1 }: { look: 
     o.back!.visible = kind === "squatrack";
     o.dL!.visible = o.dR!.visible = kind === "dumbbells" || kind === "press";
     if (mid) {
-      o.bar!.visible = bar;
+      o.bar!.visible = bar && bend === undefined;
+      if (o.bossL && o.bossR) {
+        o.bossL.visible = o.bossR.visible = bar && bend !== undefined;
+        o.bossL.rotation.z = bend ?? 0;
+        o.bossR.rotation.z = -(bend ?? 0);
+      }
       o.kettle!.visible = kind === "kettlebell";
       o.med!.visible = kind === "medball";
       o.grip!.visible = kind === "rower";
@@ -208,6 +221,12 @@ export default function Athlete({ look, drive, ink = true, scale = 1 }: { look: 
         </group>
         <group ref={r("hold")} visible={false}>
           <group ref={r("bar")}><Fused geo={g.bar} ink={ink} /></group>
+          {hero && (
+            <>
+              <group ref={r("bossL")} visible={false}><Fused geo={g.bossL} /></group>
+              <group ref={r("bossR")} visible={false}><Fused geo={g.bossR} /></group>
+            </>
+          )}
           <group ref={r("kettle")}><Fused geo={g.kettle} ink={ink} /></group>
           <group ref={r("med")} position={[0, -0.05, -0.03]}><Fused geo={g.med} ink={ink} /></group>
           <group ref={r("grip")}><Fused geo={g.grip} ink={ink} /></group>

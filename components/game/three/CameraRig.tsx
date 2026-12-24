@@ -6,10 +6,10 @@ import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { COLLISION_MAP, PROPS, TERMINALS } from "../level";
-import { live, set as rhythm } from "../live";
+import { boss, live, set as rhythm } from "../live";
 import { MOTION_PREF, useGame } from "../store";
 
-type Shot = "hero" | "follow" | "train" | "kiosk";
+type Shot = "hero" | "follow" | "train" | "kiosk" | "boss";
 
 const smooth = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 
@@ -73,12 +73,12 @@ export default function CameraRig() {
     const time = MOTION_PREF ? 0 : clock.elapsedTime;
     const tall = size.width / size.height < 0.8;
 
-    const shot: Shot = st.portalNext ? "kiosk" : st.screen !== "gym" ? "hero" : st.workout ? "train" : "follow";
+    const shot: Shot = st.portalNext ? "kiosk" : st.screen !== "gym" ? "hero" : st.boss ? "boss" : st.workout ? "train" : "follow";
     if (shot !== c.shot) {
       const enter = c.shot === "hero" && shot === "follow";
       c.fromP.copy(c.pos);
       c.fromL.copy(c.look);
-      c.dur = MOTION_PREF ? 0.01 : enter ? 2.1 : shot === "kiosk" ? 0.55 : 0.85;
+      c.dur = MOTION_PREF ? 0.01 : enter ? 2.1 : shot === "boss" ? 0.9 : shot === "kiosk" ? 0.55 : 0.85;
       c.age = 0;
       c.shot = shot;
       c.trainAge = 0;
@@ -126,6 +126,28 @@ export default function CameraRig() {
         c.dist += (want - c.dist) * (1 - Math.exp(-dt * (want < c.dist ? 22 : 4)));
         P.sub(pv).setLength(c.dist).add(pv);
         L.copy(pv).addScaledVector(f, 6);
+      }
+    } else if (shot === "boss") {
+      const far = tall ? 1.32 : 1;
+      if (boss.phase === "intro") {
+        // crane down out of the lights
+        const e = MOTION_PREF ? 1 : smooth(Math.min(1, boss.t / 3));
+        P.set((8.4 - 3.7 * e) * far, 3.5 - 2.75 * e, 3.2 - 2 * e);
+        L.set(0, 1.0 + (tall ? -0.35 : 0) + 0.1 * e, 0);
+      } else if (boss.phase === "win") {
+        // one lap of honour
+        const a = 1.32 + (MOTION_PREF ? 0 : Math.max(0, boss.t - 0.25) * 0.42);
+        const r2 = 3.2 + Math.min(tall ? 0.85 : 0.6, boss.t * 0.4); // stay inside the crowd
+        P.set(Math.sin(a) * r2, 0.62 + Math.min(0.9, boss.t * 0.16), Math.cos(a) * r2);
+        L.set(0, tall ? 0.95 : 1.72, 0);
+      } else {
+        const push = boss.shown;
+        const rattle = MOTION_PREF ? 0 : 0.006 + push * push * 0.03;
+        P.set((4.7 - push * 1.5) * far, 0.75 - push * 0.2, 1.2 - push * 0.5);
+        P.x += Math.sin(clock.elapsedTime * 71) * rattle;
+        P.y += Math.sin(clock.elapsedTime * 83) * rattle;
+        P.z += Math.sin(clock.elapsedTime * 59) * rattle;
+        L.set(0, 1.0 + push * 0.18 - (tall ? 0.3 : 0), 0);
       }
     } else if (shot === "train") {
       c.trainAge += dt;
@@ -186,7 +208,7 @@ export default function CameraRig() {
 
     const cam = camera as THREE.PerspectiveCamera;
     const sprint = shot === "follow" && live.speed > 6 && !MOTION_PREF ? 7 : 0;
-    const base = shot === "hero" ? (tall ? 50 : 46) : shot === "train" ? (tall ? 54 : 48) : st.settings.fov + (tall ? 4 : 0);
+    const base = shot === "hero" ? (tall ? 50 : 46) : shot === "boss" ? (tall ? 56 : 50) : shot === "train" ? (tall ? 54 : 48) : st.settings.fov + (tall ? 4 : 0);
     const fov = base + sprint - punch * 3.2;
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 8));

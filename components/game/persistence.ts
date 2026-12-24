@@ -21,6 +21,7 @@ interface Progression {
   streak: number;
   visitedZones: WorldZoneId[];
   stamps: WorldZoneId[];
+  bossBest: number | null;
 }
 
 interface SaveFile {
@@ -120,6 +121,7 @@ export function sanitizeProgression(raw: unknown): Progression {
     fitnessScore: Math.round(num(p.fitnessScore, 87, 0, 100)),
     streak: Math.round(num(p.streak, 4, 0, 100000)),
     visitedZones: visited,
+    bossBest: typeof p.bossBest === "number" && p.bossBest > 0 ? p.bossBest : null,
     stamps: Array.isArray(p.stamps)
       ? p.stamps.filter((z): z is WorldZoneId => CIRCUIT.includes(z as WorldZoneId))
       : [],
@@ -182,6 +184,7 @@ export function writeSave() {
       streak: s.streak,
       visitedZones: s.visitedZones,
       stamps: s.stamps,
+      bossBest: s.bossBest,
     },
     missions: s.missions,
   };
@@ -219,6 +222,7 @@ export function initPersistence() {
       streak: save.progression.streak,
       visitedZones: save.progression.visitedZones,
       stamps: save.progression.stamps,
+      bossBest: save.progression.bossBest,
       missions: save.missions,
       viewMode: save.settings.viewMode ?? useGame.getState().viewMode,
     });
@@ -233,7 +237,8 @@ export function initPersistence() {
       state.streak === prev.streak &&
       state.missions === prev.missions &&
       state.visitedZones === prev.visitedZones &&
-      state.stamps === prev.stamps
+      state.stamps === prev.stamps &&
+      state.bossBest === prev.bossBest
     )
       return;
     if (writeTimer != null) window.clearTimeout(writeTimer);

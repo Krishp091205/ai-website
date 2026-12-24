@@ -7,7 +7,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { CINEMATIC_LINES } from "../data";
 import { COLLISION_MAP, PROPS, ROOMS, STAGE, TERMINALS, type Rect } from "../level";
-import { live, set as rhythm } from "../live";
+import { BOSS_KG, boss, live, set as rhythm } from "../live";
 import { IS_MOBILE, MOTION_PREF, useGame, xpForLevel } from "../store";
 import { Builder, type Built } from "./build";
 import { Fused } from "./Athlete";
@@ -158,7 +158,7 @@ const HEX = {
   vertexShader: `varying vec2 vP; varying vec3 vW;
     void main(){ vec4 w = modelMatrix*vec4(position,1.); vW=w.xyz; vP=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `varying vec2 vP; varying vec3 vW;
-    uniform float uT,uAge,uPow,uMirror; uniform vec3 uA,uB; uniform vec2 uO;
+    uniform float uT,uAge,uPow,uMirror,uDark,uWin; uniform vec3 uA,uB; uniform vec2 uO;
     float h21(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
     void main(){
       vec2 p=vP/2.9; vec2 r=vec2(1.,1.7320508), h=r*.5;
@@ -174,7 +174,9 @@ const HEX = {
       float wave=exp(-w*w*.09)*uPow*exp(-uAge*1.1);
       vec3 col=mix(uA,uB,clamp(wave*1.6,0.,1.));
       float edge=smoothstep(24.,17.,abs(vP.x))*smoothstep(15.5,12.,abs(vP.y));
-      float v=(line*on+halo*on+wave*(line*1.4+.35))*edge;
+      float party=uWin*(.55+.45*sin(d*1.1-uT*7.));
+      col=mix(col,.55+.45*cos(6.283*(d*.045-uT*.35+vec3(0.,.33,.67))),party);
+      float v=((line*on+halo*on)*(1.-uDark)+party*(line*1.1+.16)+wave*(line*1.4+.35))*edge;
       if(uMirror>.5){
         vec3 V=normalize(cameraPosition-vW);
         v*=.03+.24*pow(1.-max(V.y,0.),3.);
@@ -190,7 +192,7 @@ function HexLights() {
       new THREE.ShaderMaterial({
         ...HEX,
         uniforms: {
-          uT: { value: 0 }, uAge: { value: 99 }, uPow: { value: 0 }, uMirror: { value: mirror },
+          uT: { value: 0 }, uAge: { value: 99 }, uPow: { value: 0 }, uMirror: { value: mirror }, uDark: { value: 0 }, uWin: { value: 0 },
           uA: { value: new THREE.Color("#fff0cf") }, uB: { value: new THREE.Color("#ff9a3c") }, uO: { value: new THREE.Vector2() },
         },
         blending: THREE.AdditiveBlending,
@@ -201,8 +203,12 @@ function HexLights() {
   }, []);
   useFrame(({ clock }, dt) => {
     live.rippleAge += dt;
+    const on = useGame.getState().boss;
+    const won = on && boss.phase === "win" && !MOTION_PREF ? 1 : 0;
     for (const m of [top, floor]) {
       m.uniforms.uT.value = MOTION_PREF ? 0 : clock.elapsedTime;
+      m.uniforms.uDark.value = boss.dark;
+      m.uniforms.uWin.value += (won - m.uniforms.uWin.value) * (1 - Math.exp(-dt * 5));
       m.uniforms.uAge.value = live.rippleAge;
       m.uniforms.uPow.value = MOTION_PREF ? 0 : live.ripplePower;
       m.uniforms.uO.value.set(live.x, live.z);
@@ -226,6 +232,7 @@ function Jumbotron() {
   const xp = useGame((s) => s.xp);
   const stamps = useGame((s) => s.stamps.length);
   const w = useGame((s) => s.workout);
+  const big = useGame((s) => s.boss?.phase);
   const tex = useMemo(() => canvasTexture(768, 400, () => {}), []);
   useEffect(() => {
     const c = (tex.image as HTMLCanvasElement).getContext("2d")!;
@@ -243,7 +250,14 @@ function Jumbotron() {
     c.fillStyle = "rgba(0,0,0,.16)";
     for (let y = 0; y < 400; y += 8) c.fillRect(0, y, 768, 3);
     c.textBaseline = "middle";
-    if (w?.result) {
+    if (big) {
+      if (big === "win") {
+        c.fillStyle = TOON.gold;
+        c.fillRect(0, 0, 768, 400);
+      }
+      text(big === "win" ? "CHAMPION" : "FINAL LIFT", 384, 110, 120, big === "win" ? INK : TOON.coral);
+      text(`${BOSS_KG} KG`, 384, 268, 210, big === "win" ? INK : TOON.cream);
+    } else if (w?.result) {
       text("GRADE", 384, 70, 64, INK);
       text(w.result.grade, 384, 226, 270, INK);
     } else if (w) {
@@ -259,7 +273,7 @@ function Jumbotron() {
       c.fillRect(44, 322, 680 * Math.min(1, xp / xpForLevel(level)), 34);
     }
     tex.needsUpdate = true;
-  }, [tex, level, xp, stamps, w]);
+  }, [tex, level, xp, stamps, w, big]);
   return (
     <group position={[0, 4.95, 0]}>
       {[0, 1, 2, 3].map((i) => (
@@ -353,7 +367,7 @@ function LooseBars() {
   const list = useMemo(() => PROPS.map((p, i) => ({ p, i, at: LOOSE[p.kind] })).filter((x) => x.at), []);
   useFrame(() => {
     const st = useGame.getState();
-    const busy = st.screen !== "gym" ? 0 : st.workout ? rhythm.index : -1;
+    const busy = st.screen !== "gym" || (st.boss && !(boss.phase === "win" && boss.t > 1.5)) ? 0 : st.workout ? rhythm.index : -1;
     list.forEach((l, n) => {
       const o = refs.current[n];
       if (o) o.visible = l.i !== busy;

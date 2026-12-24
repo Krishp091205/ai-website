@@ -27,6 +27,17 @@ export function barbell(b: Builder, y = 0, z = 0, big = true) {
   plates(b, 0.72, y, z, big);
 }
 
+/** One end of the 300 kg bar; two of these bend against each other. */
+export function bossHalf(b: Builder, side: 1 | -1) {
+  b.cyl(0.022, 0.022, 1.32, steel, { p: [side * 0.66, 0, 0], r: X, seg: 8 });
+  let at = 0.62;
+  for (const [r, w, c] of [[0.3, 0.1, coral], [0.3, 0.1, coral], [0.3, 0.09, gold], [0.3, 0.09, gold], [0.22, 0.07, teal], [0.17, 0.05, cream]] as const) {
+    b.cyl(r, r, w, c, { p: [side * at, 0, 0], r: X, seg: 24 });
+    b.cyl(r * 0.45, r * 0.45, w + 0.006, dark, { p: [side * at, 0, 0], r: X, seg: 18, ink: false });
+    at += w + 0.008;
+  }
+}
+
 export function dumbbell(b: Builder, color: string = coral) {
   b.cyl(0.018, 0.018, 0.2, steel, { r: X, seg: 6 });
   for (const s of [-1, 1]) b.cyl(0.07, 0.07, 0.09, color, { p: [s * 0.12, 0, 0], r: X, seg: 6 });

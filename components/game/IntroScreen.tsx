@@ -67,11 +67,12 @@ function StartScreen() {
   const soundOn = useGame((s) => s.settings.sound);
   const setSettings = useGame((s) => s.setSettings);
 
-  const pick = (id: "profile" | "gym" | "programs" | "membership") => {
+  const pick = (id: "profile" | "gym" | "programs" | "membership" | "final") => {
     sound.whoosh();
     if (id === "profile") return setScreen("profile");
     setScreen("gym");
-    if (id !== "gym") openPortal(id);
+    if (id === "final") useGame.getState().startBoss();
+    else if (id !== "gym") openPortal(id);
   };
 
   return (
@@ -130,8 +131,9 @@ function StartScreen() {
               </button>
             </div>
             <div className="start-links">
-              <button data-cursor="VIEW" onClick={() => pick("programs")}>Training programs</button>
-              <button data-cursor="VIEW" onClick={() => pick("membership")}>Membership &amp; pricing</button>
+              <button data-cursor="LIFT" onClick={() => pick("final")}>Final lift</button>
+              <button data-cursor="VIEW" onClick={() => pick("programs")}>Programs</button>
+              <button data-cursor="VIEW" onClick={() => pick("membership")}>Membership</button>
             </div>
           </motion.div>
         </div>

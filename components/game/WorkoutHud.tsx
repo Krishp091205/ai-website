@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion } from "framer-motion";
 import { BEATS, live, set as rhythm } from "./live";
 import { pressBeat } from "./PlayerController";
-import { IS_MOBILE, MOTION_PREF, useGame, type WorkoutView } from "./store";
+import { CLEAR_REPS, IS_MOBILE, MOTION_PREF, useGame, type WorkoutView } from "./store";
 import { sound } from "./sound";
 
 const WORD = { perfect: "PERFECT", good: "GOOD", miss: "MISS" } as const;
@@ -90,6 +90,7 @@ function Result({ w }: { w: WorkoutView }) {
         <p className="mt-2 font-display text-3xl font-bold text-accent" aria-label={`${r.xp} XP earned`}>
           +<Count to={r.xp} /> XP
         </p>
+        {reps < CLEAR_REPS && <p className="mt-1 text-sm text-white/85">Hit {CLEAR_REPS} reps to clear the zone</p>}
         {r.stamped && !r.circuitDone && (
           <p className="mt-1 text-sm font-medium" style={{ color: "var(--pop-2)" }}>
             Zone cleared. Circuit {stamps}/6
@@ -107,8 +108,8 @@ function Result({ w }: { w: WorkoutView }) {
         >
           Go again
         </button>
-        <button ref={again} className="btn-primary" data-cursor="DONE" onClick={() => { sound.click(); close(); }}>
-          Rack it
+        <button ref={again} className="btn-primary" data-cursor="DONE" onClick={() => { sound.click(); if (r.circuitDone) useGame.getState().startBoss(); else close(); }}>
+          {r.circuitDone ? "Take the final lift" : "Rack it"}
         </button>
       </div>
     </motion.div>
@@ -148,6 +149,7 @@ export default function WorkoutHud() {
           }}
           style={{ touchAction: "none" }}
         >
+          {!w.result && w.combo >= 4 && <div className="rush" style={{ opacity: Math.min(1, (w.combo - 3) * 0.3) }} />}
           {!w.result && (
             <>
               <div className="set-top">

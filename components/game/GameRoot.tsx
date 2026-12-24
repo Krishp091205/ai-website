@@ -12,6 +12,7 @@ import PortalContent from "./PortalContent";
 import TunnelFlash from "./TunnelFlash";
 import CustomCursor from "./CustomCursor";
 import WorkoutHud from "./WorkoutHud";
+import BossHud from "./BossHud";
 import TouchControls from "./TouchControls";
 import GameScene from "./three/GameScene";
 import { IS_MOBILE } from "./store";
@@ -20,7 +21,7 @@ import { initPersistence } from "./persistence";
 /** The gym's four lines, one at a time, under the opening camera move. */
 function CutsceneLines() {
   const cinematics = useGame((s) => s.settings.cinematics);
-  const busy = useGame((s) => !!s.workout || !!s.portalNext);
+  const busy = useGame((s) => !!s.workout || !!s.boss || !!s.portalNext);
   const first = useGame((s) => s.gymEntries === 1);
   const [idx, setIdx] = useState(-1);
   const on = first && cinematics && !MOTION_PREF;
@@ -53,7 +54,7 @@ function CutsceneLines() {
 
 export default function GameRoot() {
   const screen = useGame((s) => s.screen);
-  const busy = useGame((s) => !!s.workout || !!s.portalNext);
+  const busy = useGame((s) => !!s.workout || !!s.boss || !!s.portalNext);
   const mapOpen = useGame((s) => s.mapOpen);
   const [ready, setReady] = useState(false);
   const soundOn = useGame((s) => s.settings.sound);
@@ -123,6 +124,7 @@ export default function GameRoot() {
       <TunnelFlash />
       <PortalContent />
       <WorkoutHud />
+      <BossHud />
 
       {screen === "gym" && (
         <Hud onProfile={() => setProfilePanel(true)} />
