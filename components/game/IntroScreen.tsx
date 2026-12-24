@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { MOTION_PREF, useGame } from "./store";
+import { HAS_3D, MOTION_PREF, useGame, type PortalId } from "./store";
 import { sound } from "./sound";
 
 const OUT = [0.23, 1, 0.32, 1] as const;
@@ -122,7 +122,8 @@ function StartScreen() {
               A 14,000 sq ft strength and conditioning arena. Choose a mission, enter the floor,
               and track every rep.
             </p>
-            <div className="start-actions">
+            {!HAS_3D && <NoArena />}
+            <div className="start-actions" hidden={!HAS_3D}>
               <button data-cursor="ENTER" onClick={() => pick("gym")} className="btn-primary">
                 Enter the arena
               </button>
@@ -130,13 +131,42 @@ function StartScreen() {
                 Build your profile
               </button>
             </div>
-            <div className="start-links">
+            <div className="start-links" hidden={!HAS_3D}>
               <button data-cursor="LIFT" onClick={() => pick("final")}>Final lift</button>
               <button data-cursor="VIEW" onClick={() => pick("programs")}>Programs</button>
               <button data-cursor="VIEW" onClick={() => pick("membership")}>Membership</button>
             </div>
           </motion.div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const PAGES: [PortalId, string][] = [
+  ["programs", "Programs"],
+  ["membership", "Membership"],
+  ["trainers", "Trainers"],
+  ["facility", "Facility"],
+  ["about", "About"],
+  ["contact", "Contact"],
+];
+
+/** Without 3D the arena cannot open, but everything about the gym still can. */
+function NoArena() {
+  const openPortal = useGame((s) => s.openPortal);
+  return (
+    <div className="mt-6 max-w-lg">
+      <p className="text-base text-white">
+        This browser can&apos;t show the 3D arena. Try Chrome, Edge or Safari with graphics
+        acceleration on. Everything else is here:
+      </p>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {PAGES.map(([id, name]) => (
+          <button key={id} className="chip" onClick={() => openPortal(id)}>
+            {name}
+          </button>
+        ))}
       </div>
     </div>
   );

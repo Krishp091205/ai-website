@@ -15,7 +15,7 @@ import WorkoutHud from "./WorkoutHud";
 import BossHud from "./BossHud";
 import TouchControls from "./TouchControls";
 import GameScene from "./three/GameScene";
-import { IS_MOBILE } from "./store";
+import { HAS_3D, IS_MOBILE } from "./store";
 import { initPersistence } from "./persistence";
 
 /** The gym's four lines, one at a time, under the opening camera move. */
@@ -56,10 +56,16 @@ export default function GameRoot() {
   const screen = useGame((s) => s.screen);
   const busy = useGame((s) => !!s.workout || !!s.boss || !!s.portalNext);
   const mapOpen = useGame((s) => s.mapOpen);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(!HAS_3D);
   const soundOn = useGame((s) => s.settings.sound);
   const profilePanel = useGame((s) => s.profilePanel);
   const setProfilePanel = useGame((s) => s.setProfilePanel);
+
+  // never hold the title screen hostage to a slow or failed 3D start
+  useEffect(() => {
+    const id = window.setTimeout(() => setReady(true), 7000);
+    return () => window.clearTimeout(id);
+  }, []);
 
   // the button under the cursor is gone after a change of screen
   useEffect(() => {
@@ -91,7 +97,7 @@ export default function GameRoot() {
     const valid = ["about", "programs", "trainers", "facility", "membership", "contact"].includes(id);
     if (!valid) return;
     const t1 = window.setTimeout(() => {
-      useGame.getState().setScreen("gym");
+      if (HAS_3D) useGame.getState().setScreen("gym");
     }, 400);
     const t2 = window.setTimeout(() => {
       useGame.getState().openPortal(id);
@@ -114,11 +120,11 @@ export default function GameRoot() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#080807]">
-      <GameScene onReady={() => setReady(true)} />
+      {HAS_3D && <GameScene onReady={() => setReady(true)} />}
 
       <div className="vignette" />
 
-      {screen === "intro" && <IntroScreen ready={ready} />}
+      {screen === "intro" && !busy && <IntroScreen ready={ready} />}
       {screen === "profile" && <ProfileScreen />}
 
       <TunnelFlash />

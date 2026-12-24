@@ -982,3 +982,8 @@ html[data-cb="true"] .text-glow {
     padding-block: 0.5rem;
   }
 }
+
+.start-actions[hidden],
+.start-links[hidden] {
+  display: none;
+}

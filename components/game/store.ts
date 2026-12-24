@@ -478,3 +478,15 @@ export function nextStation(stamps: WorldZoneId[]) {
   const zone = CIRCUIT.find((z) => !stamps.includes(z));
   return zone ? PROPS.findIndex((p) => p.zone === zone) : -1;
 }
+
+/** Some browsers and locked-down machines cannot draw 3D at all. */
+export const HAS_3D = (() => {
+  if (typeof document === "undefined") return true;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch {
+    return false;
+  }
+})();
