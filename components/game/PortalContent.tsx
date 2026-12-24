@@ -15,6 +15,7 @@ import {
 } from "./data";
 import { useGame } from "./store";
 import { sound } from "./sound";
+import { PORTAL_TINT } from "./TunnelFlash";
 
 const META: Record<
   string,
@@ -59,30 +60,20 @@ export default function PortalContent() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.7 }}
-          className="fixed inset-0 z-[52] overflow-y-auto"
-          style={{
-            background:
-              "radial-gradient(90% 85% at 50% 42%, rgba(7,6,4,0.86) 0%, rgba(7,6,4,0.6) 55%, rgba(7,6,4,0.32) 100%)",
-          }}
+          transition={{ duration: 0.22 }}
+          className="portal fixed inset-0 z-[52] overflow-y-auto"
+          style={{ "--tint": PORTAL_TINT[portalOpen] } as React.CSSProperties}
         >
-          <div className="pointer-events-none fixed inset-x-0 top-0 h-[9vh] bg-black/85" />
-          <div className="pointer-events-none fixed inset-x-0 bottom-0 h-[9vh] bg-black/85" />
-
           <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-center px-6 py-24">
             <motion.div
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.9, ease: "easeOut" }}
+              transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
             >
-              <div className="flex items-center gap-4 text-[11px] tracking-[0.34em] text-muted">
-                <span style={{ color: META[portalOpen].accent }}>
-                  ZONE {META[portalOpen].index}
-                </span>
-                <span className="thin-line w-16" />
-                <span>{META[portalOpen].subtitle}</span>
-              </div>
-              <h1 className="mt-3 font-display text-5xl font-semibold tracking-[0.14em] text-white sm:text-7xl">
+              <p className="text-base font-medium" style={{ color: PORTAL_TINT[portalOpen] }}>
+                {META[portalOpen].subtitle}
+              </p>
+              <h1 className="mt-1 font-display text-6xl font-bold text-white sm:text-8xl">
                 {META[portalOpen].title}
               </h1>
               <p className="mt-5 max-w-2xl text-sm leading-7 text-white/65 sm:text-base">
@@ -116,10 +107,10 @@ export default function PortalContent() {
 function Stagger({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 24 }}
+      initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-40px" }}
-      transition={{ duration: 0.7, delay, ease: "easeOut" }}
+      transition={{ duration: 0.45, delay: Math.min(delay, 0.24), ease: [0.23, 1, 0.32, 1] }}
     >
       {children}
     </motion.div>

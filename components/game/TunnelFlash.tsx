@@ -1,59 +1,33 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useGame } from "./store";
+import { MOTION_PREF, useGame, type PortalId } from "./store";
 
+export const PORTAL_TINT: Record<PortalId, string> = {
+  facility: "#ff7a45",
+  programs: "#ff5d5d",
+  membership: "#a78bfa",
+  trainers: "#ffc93c",
+  contact: "#4ecdc4",
+  about: "#9fe870",
+};
+
+/** The kiosk's colour floods the screen, then the panel is already there. */
 export default function TunnelFlash() {
-  const flash = useGame((s) => s.flash);
+  const id = useGame((s) => s.portalNext);
+  if (MOTION_PREF) return null;
   return (
     <AnimatePresence>
-      {flash === "bright" && (
+      {id && (
         <motion.div
-          key="tunnel-bright"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.12 }}
-          className="pointer-events-none fixed inset-0 z-[65]"
-        >
-          <motion.div
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(circle at center, rgba(255,241,214,0.6) 0%, rgba(232,196,106,0.24) 30%, rgba(0,0,0,0.55) 75%, #000 100%)",
-              filter: "blur(18px)",
-            }}
-            animate={{ scale: [0.35, 1.25], opacity: [1, 0] }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-          />
-          <motion.div
-            className="absolute inset-0 bg-black"
-            animate={{ scale: [0.5, 1], opacity: [0, 0.6, 0] }}
-            transition={{ duration: 0.55, ease: "easeOut" }}
-          />
-        </motion.div>
-      )}
-
-      {flash === "dark" && (
-        <motion.div
-          key="tunnel-dark"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: [0, 0.92, 0.92, 0] }}
-          transition={{
-            duration: 1.2,
-            times: [0, 0.2, 0.85, 1],
-            ease: "easeInOut",
-          }}
-          className="pointer-events-none fixed inset-0 z-[65] bg-black"
-        >
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(circle at center, rgba(232,196,106,0.12) 0%, transparent 55%)",
-            }}
-          />
-        </motion.div>
+          key={id}
+          className="pointer-events-none fixed inset-0 z-[51]"
+          style={{ background: PORTAL_TINT[id] }}
+          initial={{ clipPath: "circle(0% at 50% 50%)" }}
+          animate={{ clipPath: "circle(75% at 50% 50%)" }}
+          exit={{ clipPath: "circle(0% at 50% 50%)", transition: { duration: 0.38, delay: 0.12, ease: [0.23, 1, 0.32, 1] } }}
+          transition={{ duration: 0.4, ease: [0.77, 0, 0.175, 1] }}
+        />
       )}
     </AnimatePresence>
   );

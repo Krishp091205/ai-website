@@ -11,68 +11,59 @@ import Hud from "./Hud";
 import PortalContent from "./PortalContent";
 import TunnelFlash from "./TunnelFlash";
 import CustomCursor from "./CustomCursor";
-import LoadingScreen from "./LoadingScreen";
+import WorkoutHud from "./WorkoutHud";
 import TouchControls from "./TouchControls";
 import GameScene from "./three/GameScene";
 import { IS_MOBILE } from "./store";
 import { initPersistence } from "./persistence";
 
+/** The gym's four lines, one at a time, under the opening camera move. */
 function CutsceneLines() {
-  const gymEntries = useGame((s) => s.gymEntries);
   const cinematics = useGame((s) => s.settings.cinematics);
-  const [idx, setIdx] = useState(0);
-  const [show, setShow] = useState(false);
+  const busy = useGame((s) => !!s.workout || !!s.portalNext);
+  const first = useGame((s) => s.gymEntries === 1);
+  const [idx, setIdx] = useState(-1);
+  const on = first && cinematics && !MOTION_PREF;
 
   useEffect(() => {
-    if (gymEntries === 0) return;
-    if (MOTION_PREF || !cinematics) return;
-    const ids: number[] = [];
-    ids.push(window.setTimeout(() => setShow(true), 30));
-    CINEMATIC_LINES.forEach((_, i) => {
-      ids.push(window.setTimeout(() => setIdx(i), 30 + i * 700));
-    });
-    ids.push(
-      window.setTimeout(
-        () => setShow(false),
-        30 + CINEMATIC_LINES.length * 700 + 900
-      )
-    );
+    if (!on) return;
+    const ids = [...CINEMATIC_LINES, ""].map((_, i) => window.setTimeout(() => setIdx(i), 150 + i * 580));
     return () => ids.forEach(window.clearTimeout);
-  }, [gymEntries, cinematics]);
+  }, [on]);
 
   return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.5 }}
-          className="pointer-events-none fixed inset-0 z-[66] flex items-center justify-center bg-black/40"
-        >
-          <AnimatePresence mode="wait">
-            {idx < CINEMATIC_LINES.length ? (
-              <motion.div
-                key={idx}
-                initial={{ opacity: 0, y: 18, letterSpacing: "0.6em" }}
-                animate={{ opacity: 1, y: 0, letterSpacing: "0.3em" }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.55, ease: "easeOut" }}
-                className="font-display text-2xl text-white sm:text-4xl"
-              >
-                {CINEMATIC_LINES[idx]}
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div className="pointer-events-none fixed inset-x-0 top-[16%] z-[49] text-center">
+      <AnimatePresence mode="wait">
+        {on && !busy && CINEMATIC_LINES[idx] && (
+          <motion.p
+            key={idx}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+            className="text-glow font-display text-4xl font-bold text-white sm:text-6xl"
+          >
+            {CINEMATIC_LINES[idx]}
+          </motion.p>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
 export default function GameRoot() {
   const screen = useGame((s) => s.screen);
+  const busy = useGame((s) => !!s.workout || !!s.portalNext);
+  const mapOpen = useGame((s) => s.mapOpen);
+  const [ready, setReady] = useState(false);
   const soundOn = useGame((s) => s.settings.sound);
   const profilePanel = useGame((s) => s.profilePanel);
   const setProfilePanel = useGame((s) => s.setProfilePanel);
+
+  // the button under the cursor is gone after a change of screen
+  useEffect(() => {
+    useGame.getState().setCursor({ label: null });
+  }, [screen, busy, profilePanel, mapOpen]);
 
   useEffect(() => {
     sound.setEnabled(soundOn);
@@ -80,7 +71,6 @@ export default function GameRoot() {
 
   useEffect(() => {
     const stop = initPersistence();
-    if (MOTION_PREF) useGame.setState({ screen: "gym" });
     return stop;
   }, []);
 
@@ -99,13 +89,12 @@ export default function GameRoot() {
     const id = m[1] as PortalId;
     const valid = ["about", "programs", "trainers", "facility", "membership", "contact"].includes(id);
     if (!valid) return;
-    if (MOTION_PREF) return;
     const t1 = window.setTimeout(() => {
       useGame.getState().setScreen("gym");
     }, 400);
     const t2 = window.setTimeout(() => {
       useGame.getState().openPortal(id);
-    }, 2200);
+    }, 450);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -124,23 +113,22 @@ export default function GameRoot() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#080807]">
-      <GameScene />
+      <GameScene onReady={() => setReady(true)} />
 
       <div className="vignette" />
-      <div className="scanlines" />
 
-      {screen === "intro" && <IntroScreen />}
-      {screen === "loading" && <LoadingScreen />}
+      {screen === "intro" && <IntroScreen ready={ready} />}
       {screen === "profile" && <ProfileScreen />}
 
-      <PortalContent />
       <TunnelFlash />
+      <PortalContent />
+      <WorkoutHud />
 
       {screen === "gym" && (
         <Hud onProfile={() => setProfilePanel(true)} />
       )}
-      {screen === "gym" && IS_MOBILE && (
-        <TouchControls onMap={() => useGame.getState().setMapOpen(true)} />
+      {screen === "gym" && IS_MOBILE && !busy && !profilePanel && (
+        <TouchControls />
       )}
 
       {profilePanel && screen === "gym" && (

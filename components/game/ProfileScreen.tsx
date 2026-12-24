@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { animate, motion } from "framer-motion";
 import { PROFILE } from "./data";
-import { useGame } from "./store";
+import { useGame, xpForLevel } from "./store";
 import { sound } from "./sound";
 
 export default function ProfileScreen({
@@ -20,13 +20,13 @@ export default function ProfileScreen({
 
   const enterGym = () => {
     sound.whoosh();
-    setScreen("loading");
+    setScreen("gym");
     useGame.getState().setObjective("EXPLORE THE TRAINING FLOOR", false);
   };
   const startProgram = () => {
     sound.whoosh();
-    setScreen("loading");
-    window.setTimeout(() => openPortal("programs"), 2500);
+    setScreen("gym");
+    window.setTimeout(() => openPortal("programs"), 1700);
   };
 
   return (
@@ -113,19 +113,19 @@ export default function ProfileScreen({
               <div className="flex items-end justify-between text-[11px] tracking-[0.24em]">
                 <span className="text-white/80">XP → NEXT LEVEL</span>
                 <Counter
-                  to={Math.min(100, Math.round((liveXp / PROFILE.xpNext) * 100))}
+                  to={Math.min(100, Math.round((liveXp / xpForLevel(liveLevel)) * 100))}
                   className="font-display text-2xl text-white"
                   suffix="%"
                 />
               </div>
               <Bar
-                value={Math.min(100, Math.round((liveXp / PROFILE.xpNext) * 100))}
+                value={Math.min(100, Math.round((liveXp / xpForLevel(liveLevel)) * 100))}
                 color="white"
                 delay={0.7}
               />
               <div className="mt-2 flex justify-between text-[10px] tracking-[0.2em] text-muted">
                 <span>{liveXp.toLocaleString()} XP</span>
-                <span>{PROFILE.xpNext.toLocaleString()} XP · STREAK {liveStreak}</span>
+                <span>{xpForLevel(liveLevel).toLocaleString()} XP · STREAK {liveStreak}</span>
               </div>
             </div>
             <div className="space-y-3">

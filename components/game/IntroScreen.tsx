@@ -5,230 +5,137 @@ import { AnimatePresence, motion } from "framer-motion";
 import { MOTION_PREF, useGame } from "./store";
 import { sound } from "./sound";
 
-export default function IntroScreen() {
+const OUT = [0.23, 1, 0.32, 1] as const;
+
+export default function IntroScreen({ ready }: { ready: boolean }) {
   const cinematics = useGame((s) => s.settings.cinematics);
   const replayIntro = useGame((s) => s.replayIntro);
   const setReplayIntro = useGame((s) => s.setReplayIntro);
-  const [stage, setStage] = useState<"fade" | "reveal" | "menu">(
-    replayIntro ? "fade" : "menu"
-  );
+  const [logo, setLogo] = useState(replayIntro);
 
   useEffect(() => {
-    if (stage === "menu") {
+    if (!logo || !ready) return;
+    const done = () => {
+      setLogo(false);
       setReplayIntro(false);
-      return;
-    }
-    let t0 = 0;
-    let t3 = 0;
-    const menuAt = () => setStage("menu");
-    if (MOTION_PREF || !cinematics) {
-      t0 = window.setTimeout(() => {
-        setStage("reveal");
-        t3 = window.setTimeout(menuAt, 400);
-      }, 0);
-      return () => {
-        window.clearTimeout(t0);
-        window.clearTimeout(t3);
-      };
-    }
-    const t1 = window.setTimeout(() => setStage("reveal"), 600);
-    const t2 = window.setTimeout(menuAt, 4400);
-    const skip = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
-        setStage("menu");
-        sound.click();
-      }
     };
-    window.addEventListener("keydown", skip);
+    const id = window.setTimeout(done, MOTION_PREF || !cinematics ? 0 : 1500);
+    window.addEventListener("keydown", done);
+    window.addEventListener("pointerdown", done);
     return () => {
-      window.clearTimeout(t0);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.removeEventListener("keydown", skip);
+      window.clearTimeout(id);
+      window.removeEventListener("keydown", done);
+      window.removeEventListener("pointerdown", done);
     };
-  }, [cinematics, setReplayIntro, stage]);
+  }, [cinematics, logo, ready, setReplayIntro]);
 
   return (
-    <AnimatePresence>
-      <motion.div
-        className="fixed inset-0 z-[55]"
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.8 }}
-      >
-        <motion.div
-          className="absolute inset-0 bg-black"
-          initial={{ opacity: 1 }}
-          animate={{ opacity: stage === "fade" ? 1 : 0 }}
-          transition={{ duration: 2, ease: "easeOut" }}
-        />
-
-        <AnimatePresence>
-          {stage === "reveal" && (
-            <motion.div className="flex h-full w-full flex-col items-center justify-center">
-              <motion.h1
-                initial={{ opacity: 0, letterSpacing: "0.9em" }}
-                animate={{ opacity: 1, letterSpacing: "0.28em" }}
-                transition={{ duration: 1.6, ease: "easeOut" }}
-                className="font-display text-5xl font-semibold text-white sm:text-7xl md:text-8xl"
-              >
-                GYM<span className="shimmer-text">VERSE</span>
-              </motion.h1>
-              <motion.p
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 1.0, duration: 1 }}
-                className="letter-spacing-game mt-6 text-xs text-white/60 sm:text-sm"
-              >
-                THE FLOOR IS WAITING
-              </motion.p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {stage === "menu" && <StartScreen />}
-      </motion.div>
-    </AnimatePresence>
+    <div className="fixed inset-0 z-[55]">
+      <AnimatePresence>
+        {logo && (
+          <motion.div
+            key="logo"
+            exit={{ clipPath: "inset(0 0 100% 0)" }}
+            initial={{ clipPath: "inset(0 0 0% 0)" }}
+            transition={{ duration: MOTION_PREF ? 0 : 0.75, ease: [0.77, 0, 0.175, 1] }}
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-accent"
+          >
+            <div className="flex overflow-hidden font-display text-[clamp(4rem,17vw,13rem)] font-bold leading-none text-[#0b0908]">
+              {"GYMVERSE".split("").map((c, i) => (
+                <motion.span
+                  key={i}
+                  initial={{ y: "105%" }}
+                  animate={{ y: 0 }}
+                  transition={{ delay: 0.05 + i * 0.045, duration: 0.6, ease: OUT }}
+                >
+                  {c}
+                </motion.span>
+              ))}
+            </div>
+            <p className="mt-4 text-sm font-medium text-[#0b0908]">The floor is waiting</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {!logo && <StartScreen />}
+    </div>
   );
 }
 
-export function StartScreen() {
+function StartScreen() {
   const setScreen = useGame((s) => s.setScreen);
   const openPortal = useGame((s) => s.openPortal);
+  const soundOn = useGame((s) => s.settings.sound);
+  const setSettings = useGame((s) => s.setSettings);
 
   const pick = (id: "profile" | "gym" | "programs" | "membership") => {
     sound.whoosh();
-    if (id === "profile") {
-      setScreen("profile");
-      return;
-    }
-    if (id === "gym") {
-      setScreen("loading");
-      return;
-    }
-    setScreen("loading");
-    window.setTimeout(() => openPortal(id), 2500);
+    if (id === "profile") return setScreen("profile");
+    setScreen("gym");
+    if (id !== "gym") openPortal(id);
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.9 }}
-      className="absolute inset-0 z-[56] flex flex-col justify-between px-6 pb-[6vh] pt-[10vh] sm:px-12 lg:px-20"
-    >
+    <div className="start-screen absolute inset-0">
       <div className="hero-scrim" />
-
-      <motion.div
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.7 }}
-        className="relative z-10 flex items-start justify-between gap-6"
-      >
-        <div>
-          <div className="eyebrow">GYMVERSE · MUMBAI · EST. 2019</div>
-          <div className="gold-rule mt-3 h-px w-28" />
-        </div>
-        <div className="hidden text-right text-[10px] leading-5 tracking-[0.26em] text-white/45 sm:block">
-          <div>14,000 SQ FT</div>
-          <div>6 TRAINING ZONES</div>
-        </div>
-      </motion.div>
-
-      <div className="relative z-10 grid w-full max-w-7xl gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-        <div>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.45 }}
-            className="eyebrow"
+      <div className="relative z-10 flex h-full flex-col justify-between">
+        <div className="flex items-start justify-between gap-6">
+          <p className="whitespace-nowrap pt-2 font-display text-base font-bold tracking-wide text-white">
+            GYMVERSE <span className="ml-2 font-medium text-white/85">Mumbai, est. 2019</span>
+          </p>
+          <button
+            data-cursor="SOUND"
+            aria-pressed={soundOn}
+            onClick={() => {
+              const next = !soundOn;
+              sound.setEnabled(next);
+              setSettings({ sound: next, sfx: next });
+              if (next) sound.clank(4, true);
+            }}
+            className="chip"
           >
-            THE TRAINING ARENA
-          </motion.p>
-          <motion.h1
-            initial={{ opacity: 0, y: 28 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.55, duration: 0.9, ease: "easeOut" }}
-            className="mt-5 font-display text-[clamp(3.8rem,11vw,9.5rem)] font-semibold uppercase leading-[0.82] tracking-[-0.035em] text-white"
-          >
-            <span className="block">TRAIN</span>
-            <span className="block shimmer-text">WITHOUT</span>
-            <span className="block">APOLOGY</span>
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.85, duration: 0.8 }}
-            className="mt-7 max-w-xl text-sm leading-7 text-white/70 sm:text-base"
-          >
-            A 14,000 sq ft strength and conditioning arena. Choose a mission,
-            enter the floor, and track every rep.
-          </motion.p>
+            Sound {soundOn ? "on" : "off"}
+          </button>
         </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.95, duration: 0.8 }}
-          className="lg:pb-2"
-        >
-          <div className="eyebrow mb-4">QUICK ENTRY</div>
-          <div className="flex flex-col gap-3 sm:max-w-md">
-            <button
-              data-cursor="ENTER"
-              onClick={() => pick("gym")}
-              className="btn-primary"
-            >
-              ENTER THE ARENA <span aria-hidden="true">→</span>
-            </button>
-            <button
-              data-cursor="SELECT"
-              onClick={() => pick("profile")}
-              className="btn-secondary"
-            >
-              BUILD YOUR PROFILE
-            </button>
-            <button
-              data-cursor="VIEW"
-              onClick={() => pick("programs")}
-              className="btn-ghost justify-start"
-            >
-              VIEW TRAINING PROGRAMS
-            </button>
-            <button
-              data-cursor="VIEW"
-              onClick={() => pick("membership")}
-              className="btn-ghost justify-start"
-            >
-              MEMBERSHIP &amp; PRICING
-            </button>
-          </div>
-
-          <div className="mt-8 grid max-w-md grid-cols-3 gap-3 border-t border-line pt-5">
-            {[
-              ["18", "COACHES"],
-              ["2,400", "MEMBERS"],
-              ["31", "RECORDS / YR"],
-            ].map(([value, label]) => (
-              <div key={label}>
-                <div className="font-display text-2xl text-white">{value}</div>
-                <div className="mt-1 text-[9px] tracking-[0.22em] text-white/40">
-                  {label}
-                </div>
-              </div>
+        <div className="start-main">
+          <h1 className="font-display font-bold uppercase text-white">
+            {["TRAIN", "WITHOUT", "APOLOGY"].map((w, i) => (
+              <span key={w} className="block overflow-hidden">
+                <motion.span
+                  initial={MOTION_PREF ? false : { y: "102%" }}
+                  animate={{ y: 0 }}
+                  transition={{ delay: 0.12 + i * 0.07, duration: 0.75, ease: OUT }}
+                  className={`block ${i === 1 ? "text-accent" : ""}`}
+                >
+                  {w}
+                </motion.span>
+              </span>
             ))}
-          </div>
-        </motion.div>
+          </h1>
+          <motion.div
+            initial={MOTION_PREF ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.45, duration: 0.5, ease: OUT }}
+          >
+            <p className="start-lede">
+              A 14,000 sq ft strength and conditioning arena. Choose a mission, enter the floor,
+              and track every rep.
+            </p>
+            <div className="start-actions">
+              <button data-cursor="ENTER" onClick={() => pick("gym")} className="btn-primary">
+                Enter the arena
+              </button>
+              <button data-cursor="SELECT" onClick={() => pick("profile")} className="btn-ghost">
+                Build your profile
+              </button>
+            </div>
+            <div className="start-links">
+              <button data-cursor="VIEW" onClick={() => pick("programs")}>Training programs</button>
+              <button data-cursor="VIEW" onClick={() => pick("membership")}>Membership &amp; pricing</button>
+            </div>
+          </motion.div>
+        </div>
       </div>
-
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 1.35 }}
-        className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4 text-[9px] tracking-[0.26em] text-white/40"
-      >
-        <span>WASD MOVE · MOUSE LOOK · E INTERACT · M MAP</span>
-        <span>ESC SKIPS INTRO · AUDIO FOLLOWS BROWSER</span>
-      </motion.div>
-    </motion.div>
+    </div>
   );
 }

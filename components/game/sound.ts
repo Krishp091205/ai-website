@@ -100,6 +100,68 @@ class SoundManager {
     src.start(t);
   }
 
+  private noise(dur: number, gain: number, freq: number, type: BiquadFilterType = "highpass") {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    const buffer = this.ctx.createBuffer(1, Math.ceil(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t);
+  }
+
+  /** Kick drum on every beat; a bass note joins once a combo is running. */
+  kick(combo: number, beat: number) {
+    if (!this.enabled || !this.ensure() || !this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.32);
+    if (combo >= 3) this.tone([55, 55, 65.4, 49][beat % 4], 0.42, "sawtooth", 0.07);
+  }
+
+  hat() {
+    if (this.enabled) this.noise(0.05, 0.1, 7000);
+  }
+
+  /** Metal plates. Pitch climbs with the combo. */
+  clank(combo: number, perfect: boolean) {
+    if (!this.enabled || !this.ensure()) return;
+    const f = 420 * Math.pow(1.0595, Math.min(12, combo));
+    this.tone(f, 0.34, "triangle", perfect ? 0.16 : 0.09);
+    this.tone(f * 2.76, 0.18, "sine", perfect ? 0.08 : 0.03);
+    if (perfect) this.tone(f * 1.5, 0.4, "sine", 0.07, 0.05);
+    this.noise(0.09, 0.14, 1800, "bandpass");
+  }
+
+  miss() {
+    if (!this.enabled || !this.ensure()) return;
+    this.tone(110, 0.2, "square", 0.05);
+  }
+
+  step(sprint: boolean) {
+    if (this.enabled) this.noise(0.06, sprint ? 0.13 : 0.08, 320, "lowpass");
+  }
+
+  finish(big: boolean) {
+    if (!this.enabled || !this.ensure()) return;
+    const notes = big ? [392, 523.3, 659.3, 784, 1046.5] : [392, 523.3, 659.3];
+    notes.forEach((n, i) => this.tone(n, 0.5, "triangle", 0.13, i * 0.09));
+  }
+
   private startAmbient() {
     if (!this.ctx || !this.ambientGain || this.ambientRunning) return;
     this.ambientRunning = true;

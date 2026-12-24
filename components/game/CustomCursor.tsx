@@ -9,11 +9,12 @@ export default function CustomCursor() {
   const [pressing, setPressing] = useState(false);
   const label = useGame((s) => s.cursor.label);
   const sub = useGame((s) => s.cursor.sub);
+  const hidden = useGame((s) => s.pointerLocked);
   const setCursor = useGame((s) => s.setCursor);
   const x = useMotionValue(-100);
   const y = useMotionValue(-100);
-  const sx = useSpring(x, { stiffness: 500, damping: 40, mass: 0.6 });
-  const sy = useSpring(y, { stiffness: 500, damping: 40, mass: 0.6 });
+  const sx = useSpring(x, { stiffness: 1400, damping: 70, mass: 0.4 });
+  const sy = useSpring(y, { stiffness: 1400, damping: 70, mass: 0.4 });
   const rx = useRef(x);
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export default function CustomCursor() {
     };
   }, [setCursor, x, y]);
 
-  if (!IS_FINE_POINTER) return null;
+  if (!IS_FINE_POINTER || hidden) return null;
 
   return (
     <motion.div

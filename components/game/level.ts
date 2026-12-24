@@ -52,7 +52,7 @@ const WORLD_Z0 = -32;
 const WORLD_Z1 = 32;
 
 // ---- room definitions ----
-const ROOMS: {
+export const ROOMS: {
   id: WorldZoneId;
   x0: number;
   x1: number;
@@ -113,10 +113,10 @@ export interface ZoneMeta {
 
 export const WORLD_ZONES: ZoneMeta[] = [
   { id: "entry", name: "ENTRY", accent: "#d4af37", x0: -24, x1: 24, z0: -16, z1: 16, subtitle: "Spawn & lobby" },
-  { id: "cardio", name: "CARDIO", accent: "#f5d77a", x0: -12, x1: 12, z0: -32, z1: -16, terminal: "facility", subtitle: "Endurance deck" },
+  { id: "cardio", name: "CARDIO", accent: "#f5d77a", x0: -10, x1: 10, z0: -32, z1: -16, terminal: "facility", subtitle: "Endurance deck" },
   { id: "strength", name: "STRENGTH", accent: "#d4af37", x0: -38, x1: -24, z0: -32, z1: -16, terminal: "programs", subtitle: "Big lifts" },
   { id: "weights", name: "FREE WEIGHTS", accent: "#e8c766", x0: -38, x1: -24, z0: 16, z1: 32, terminal: "trainers", subtitle: "Iron floor" },
-  { id: "functional", name: "FUNCTIONAL", accent: "#cfae4e", x0: -12, x1: 12, z0: 16, z1: 32, terminal: "contact", subtitle: "Movement lab" },
+  { id: "functional", name: "FUNCTIONAL", accent: "#cfae4e", x0: -10, x1: 10, z0: 16, z1: 32, terminal: "contact", subtitle: "Movement lab" },
   { id: "recovery", name: "RECOVERY", accent: "#fff1d6", x0: 24, x1: 38, z0: -32, z1: -16, terminal: "membership", subtitle: "Recharge lounge" },
   { id: "exit", name: "EXIT", accent: "#b8860b", x0: 24, x1: 38, z0: 16, z1: 32, terminal: "about", subtitle: "Next level" },
 ];
@@ -136,7 +136,11 @@ export type EquipmentKind =
   | "plyobox"
   | "ropes"
   | "mat"
-  | "sauna";
+  | "sauna"
+  | "plunge"
+  | "medball"
+  | "press"
+  | "deadlift";
 
 export interface InteractiveProp {
   kind: EquipmentKind;
@@ -145,39 +149,44 @@ export interface InteractiveProp {
   accent: string;
   xp: number;
   position: [number, number, number];
-  rotY?: number;
+  /** the athlete trains facing local -Z; rotY turns the whole station */
+  rotY: number;
   /** interaction radius */
   radius: number;
-  /** footprint collider (expanded) */
-  hit: Rect;
-  /** if terminal defined, opens content panel on interact */
-  terminal?: PortalId;
-  // optional workout "animation interval" duration hints
+  /** solid radius the player cannot walk through; 0 = walk over it */
+  solid: number;
+  zone: WorldZoneId;
   reps?: string;
 }
 
+const E = -Math.PI / 2; // face east
+const W = Math.PI / 2; // face west
+const S = Math.PI; // face south
+
 export const PROPS: InteractiveProp[] = [
+  // ---- MAIN STAGE ----
+  { kind: "deadlift", label: "DEADLIFT", sub: "MAIN STAGE", accent: "#e8c766", xp: 20, position: [0, 0, 0], rotY: E, radius: 2.2, solid: 0, zone: "entry", reps: "HEAVY SINGLES" },
   // ---- CARDIO ----
-  { kind: "treadmill", label: "TREADMILL", sub: "CARDIO STATION", accent: "#f5d77a", xp: 12, position: [-3.5, 0, -27.5], rotY: Math.PI, radius: 2, hit: [-6.2, -29.6, -0.8, -25.4], reps: "10 MIN · HIIT" },
-  { kind: "treadmill", label: "TREADMILL", sub: "CARDIO STATION", accent: "#f5d77a", xp: 12, position: [0.5, 0, -27.5], rotY: Math.PI, radius: 2, hit: [-2.2, -29.6, 3.2, -25.4], reps: "8 MIN · STEADY" },
-  { kind: "bike", label: "ASSAULT BIKE", sub: "CARDIO STATION", accent: "#f5d77a", xp: 14, position: [6, 0, -25], rotY: Math.PI, radius: 2, hit: [4.2, -27.4, 7.8, -22.6], reps: "6 X 30s SPRINTS" },
-  { kind: "rower", label: "ROWING ERG", sub: "CARDIO STATION", accent: "#f5d77a", xp: 13, position: [-7, 0, -22], radius: 2, hit: [-9.2, -24.2, -4.8, -19.8], reps: "2KM TIME TRIAL" },
+  { kind: "treadmill", label: "TREADMILL", sub: "CARDIO STATION", accent: "#f5d77a", xp: 12, position: [-3.6, 0, -28], rotY: S, radius: 2, solid: 0.9, zone: "cardio", reps: "10 MIN · HIIT" },
+  { kind: "treadmill", label: "TREADMILL", sub: "CARDIO STATION", accent: "#f5d77a", xp: 12, position: [0, 0, -28], rotY: S, radius: 2, solid: 0.9, zone: "cardio", reps: "8 MIN · STEADY" },
+  { kind: "bike", label: "ASSAULT BIKE", sub: "CARDIO STATION", accent: "#f5d77a", xp: 14, position: [7, 0, -24.5], rotY: S, radius: 2, solid: 0.8, zone: "cardio", reps: "6 X 30s SPRINTS" },
+  { kind: "rower", label: "ROWING ERG", sub: "CARDIO STATION", accent: "#f5d77a", xp: 13, position: [-7, 0, -23.5], rotY: S, radius: 2.1, solid: 0.9, zone: "cardio", reps: "2KM TIME TRIAL" },
   // ---- STRENGTH ----
-  { kind: "squatrack", label: "SQUAT RACK", sub: "STRENGTH STATION", accent: "#d4af37", xp: 18, position: [-33, 0, -28.5], radius: 2.4, hit: [-35.6, -31.4, -30.4, -25.6], reps: "5 X 5" },
-  { kind: "benchpress", label: "BENCH PRESS", sub: "STRENGTH STATION", accent: "#d4af37", xp: 16, position: [-29, 0, -23], radius: 2, hit: [-31.6, -25.6, -26.4, -20.4], reps: "4 X 8" },
-  { kind: "squatrack", label: "SQUAT RACK", sub: "STRENGTH STATION", accent: "#d4af37", xp: 18, position: [-31, 0, -19], radius: 2.4, hit: [-33.6, -22, -28.4, -16.6], reps: "3 X 5 HEAVY" },
+  { kind: "squatrack", label: "SQUAT RACK", sub: "STRENGTH STATION", accent: "#d4af37", xp: 18, position: [-33.6, 0, -28.6], rotY: E, radius: 2.4, solid: 1, zone: "strength", reps: "5 X 5" },
+  { kind: "benchpress", label: "BENCH PRESS", sub: "STRENGTH STATION", accent: "#d4af37", xp: 16, position: [-33.2, 0, -24], rotY: E, radius: 2.1, solid: 0.9, zone: "strength", reps: "4 X 8" },
+  { kind: "squatrack", label: "SQUAT RACK", sub: "STRENGTH STATION", accent: "#d4af37", xp: 18, position: [-33.6, 0, -19.4], rotY: E, radius: 2.4, solid: 1, zone: "strength", reps: "3 X 5 HEAVY" },
   // ---- FREE WEIGHTS ----
-  { kind: "dumbbells", label: "DUMBBELL RACK", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 12, position: [-34.5, 0, 20], radius: 2, hit: [-36.6, 17.6, -32.4, 22.4], reps: "DB CURL · 3 X 12" },
-  { kind: "kettlebell", label: "KETTLEBELL ROW", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 13, position: [-29, 0, 26.5], radius: 2, hit: [-31.6, 23.9, -26.4, 29.1], reps: "SWING · 3 X 15" },
-  { kind: "dumbbells", label: "DUMBBELL PRESS", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 14, position: [-28, 0, 21], radius: 2, hit: [-30.6, 18.6, -25.4, 23.4], reps: "3 X 10" },
+  { kind: "dumbbells", label: "DUMBBELL RACK", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 12, position: [-34.6, 0, 20], rotY: E, radius: 2, solid: 0.7, zone: "weights", reps: "DB CURL · 3 X 12" },
+  { kind: "kettlebell", label: "KETTLEBELL ROW", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 13, position: [-34.6, 0, 27.6], rotY: E, radius: 2, solid: 0.7, zone: "weights", reps: "SWING · 3 X 15" },
+  { kind: "press", label: "DUMBBELL PRESS", sub: "FREE WEIGHTS", accent: "#e8c766", xp: 14, position: [-28, 0, 18.8], rotY: S, radius: 2, solid: 0.7, zone: "weights", reps: "3 X 10" },
   // ---- FUNCTIONAL ----
-  { kind: "plyobox", label: "PLYO BOXES", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 15, position: [-1, 0, 28.5], radius: 2, hit: [-4.2, 25.6, 2.2, 31.4], reps: "BOX JUMPS · 5 X 8" },
-  { kind: "ropes", label: "BATTLE ROPES", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 15, position: [7, 0, 29], radius: 2.2, hit: [4.6, 26.5, 9.4, 31.5], reps: "WAVES · 3 X 40s" },
-  { kind: "plyobox", label: "MEDICINE BALL", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 11, position: [4, 0, 23], radius: 2, hit: [1.6, 20.6, 6.4, 25.4], reps: "SLAM · 3 X 12" },
+  { kind: "plyobox", label: "PLYO BOXES", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 15, position: [-5.6, 0, 28], rotY: 0, radius: 2.1, solid: 0.7, zone: "functional", reps: "BOX JUMPS · 5 X 8" },
+  { kind: "ropes", label: "BATTLE ROPES", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 15, position: [6.4, 0, 29.4], rotY: 0, radius: 2.2, solid: 0.6, zone: "functional", reps: "WAVES · 3 X 40s" },
+  { kind: "medball", label: "MEDICINE BALL", sub: "FUNCTIONAL TRAINING", accent: "#cfae4e", xp: 11, position: [0.4, 0, 28], rotY: 0, radius: 2, solid: 0.6, zone: "functional", reps: "SLAM · 3 X 12" },
   // ---- RECOVERY ----
-  { kind: "mat", label: "STRETCH MAT", sub: "RECOVERY", accent: "#fff1d6", xp: 10, position: [30, 0, -22], radius: 2, hit: [27.4, -24.6, 32.6, -19.4], reps: "MOBILITY · 10 MIN" },
-  { kind: "sauna", label: "SAUNA POD", sub: "RECOVERY", accent: "#fff1d6", xp: 12, position: [34, 0, -28], radius: 2, hit: [31.8, -31.2, 36.2, -24.8], reps: "HEAT · 12 MIN" },
-  { kind: "sauna", label: "COLD PLUNGE", sub: "RECOVERY", accent: "#fff1d6", xp: 13, position: [27, 0, -27], radius: 2, hit: [24.8, -29.6, 29.2, -24.4], reps: "RECOVERY · 5 MIN" },
+  { kind: "mat", label: "STRETCH MAT", sub: "RECOVERY", accent: "#fff1d6", xp: 10, position: [30, 0, -19], rotY: W, radius: 2, solid: 0, zone: "recovery", reps: "MOBILITY · 10 MIN" },
+  { kind: "sauna", label: "SAUNA POD", sub: "RECOVERY", accent: "#fff1d6", xp: 12, position: [35.4, 0, -28.4], rotY: W, radius: 2.3, solid: 1.2, zone: "recovery", reps: "HEAT · 12 MIN" },
+  { kind: "plunge", label: "COLD PLUNGE", sub: "RECOVERY", accent: "#fff1d6", xp: 13, position: [34.6, 0, -21.6], rotY: W, radius: 2.3, solid: 1.1, zone: "recovery", reps: "RECOVERY · 5 MIN" },
 ];
 
 // ---- Terminals (content panels). Positioned on walls / pedestals per zone. ----
@@ -187,35 +196,43 @@ export interface Terminal {
   position: [number, number, number];
   rotY: number;
   radius: number;
-  hit: Rect;
   accent: string;
 }
 
 export const TERMINALS: Terminal[] = [
-  { id: "facility", label: "FACILITY", position: [0, 0, -18.4], rotY: 0, radius: 2.6, hit: [-3.2, -20.6, 3.2, -17.4], accent: "#f5d77a" },
-  { id: "programs", label: "PROGRAMS", position: [-23.6, 0, -24.4], rotY: -Math.PI / 2, radius: 2.6, hit: [-25.6, -27.6, -22, -21.2], accent: "#d4af37" },
-  { id: "membership", label: "MEMBERSHIP", position: [23.6, 0, -21], rotY: Math.PI / 2, radius: 2.6, hit: [22, -24.2, 25.6, -17.8], accent: "#fff1d6" },
-  { id: "trainers", label: "TRAINERS", position: [-24.8, 0, 24], rotY: Math.PI, radius: 2.6, hit: [-27.8, 21.8, -21.8, 26.2], accent: "#e8c766" },
-  { id: "contact", label: "CONTACT", position: [0, 0, 18.4], rotY: Math.PI, radius: 2.6, hit: [-3.2, 17.4, 3.2, 20.6], accent: "#cfae4e" },
-  { id: "about", label: "ABOUT", position: [30.4, 0, 20], rotY: Math.PI, radius: 2.6, hit: [27.4, 17.8, 33.4, 22.2], accent: "#b8860b" },
+  { id: "facility", label: "FACILITY", position: [0, 0, -18.4], rotY: 0, radius: 2.6, accent: "#f5d77a" },
+  { id: "programs", label: "PROGRAMS", position: [-23.6, 0, -24.4], rotY: -Math.PI / 2, radius: 2.6, accent: "#d4af37" },
+  { id: "membership", label: "MEMBERSHIP", position: [23.6, 0, -21], rotY: Math.PI / 2, radius: 2.6, accent: "#fff1d6" },
+  { id: "trainers", label: "TRAINERS", position: [-24.8, 0, 24], rotY: Math.PI, radius: 2.6, accent: "#e8c766" },
+  { id: "contact", label: "CONTACT", position: [0, 0, 18.4], rotY: Math.PI, radius: 2.6, accent: "#cfae4e" },
+  { id: "about", label: "ABOUT", position: [30.4, 0, 20], rotY: Math.PI, radius: 2.6, accent: "#b8860b" },
 ];
 
-// ---- Navigation glow paths from spawn to each room doorway ----
-export interface Path {
-  start: [number, number, number];
-  end: [number, number, number];
-}
-export const PATHS: Path[] = [
-  { start: [0, 0, 2], end: [0, 0, -16] }, // entry -> cardio (north)
-  { start: [0, 0, 3], end: [-26, 0, -16] }, // entry -> strength (northwest)
-  { start: [0, 0, 3], end: [26, 0, -16] }, // entry -> recovery (northeast)
-  { start: [0, 0, -2], end: [-26, 0, 16] }, // entry -> weights (southwest)
-  { start: [0, 0, -2], end: [0, 0, 16] }, // entry -> functional (south)
-  { start: [0, 0, -2], end: [26, 0, 16] }, // entry -> exit (southeast)
+/** Floor lanes, drawn like a metro map: one colour per zone, stage to doorway. */
+export const LANES: { zone: WorldZoneId; pts: [number, number][] }[] = [
+  { zone: "cardio", pts: [[0, -3.2], [0, -17]] },
+  { zone: "strength", pts: [[-2.6, -2.6], [-17, -17], [-17, -25], [-25, -25]] },
+  { zone: "recovery", pts: [[2.6, -2.6], [17, -17], [17, -25], [25, -25]] },
+  { zone: "weights", pts: [[-2.6, 2.6], [-17, 17], [-17, 25], [-25, 25]] },
+  { zone: "functional", pts: [[0, 3.2], [0, 17]] },
+  { zone: "exit", pts: [[2.6, 2.6], [17, 17], [17, 25], [25, 25]] },
 ];
 
-// ---- spawn ----
-export const SPAWN: [number, number, number] = [0, 0, 8];
-export const SPAWN_LOOK = Math.PI; // facing -Z (toward cardio north)
+/** Raised centre platform. */
+export const STAGE = { r: 2.7, h: 0.16 };
+
+/** One station in each of these zones completes the arena circuit. */
+export const CIRCUIT: WorldZoneId[] = ["entry", "cardio", "strength", "weights", "functional", "recovery"];
+
+/** Safe standing spot when travelling to a zone. */
+export const ARRIVE: Record<WorldZoneId, [number, number, number]> = {
+  entry: [3.6, 0, 0],
+  cardio: [2.4, 0, -21],
+  strength: [-28, 0, -25],
+  recovery: [28, 0, -25],
+  weights: [-28.5, 0, 24.5],
+  functional: [2.6, 0, 22],
+  exit: [28, 0, 26],
+};
 
 export const COLLISION_MAP = colliders;

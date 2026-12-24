@@ -1,6 +1,7 @@
 "use client";
 
 import { PROGRAMS } from "./data";
+import { CIRCUIT } from "./level";
 import {
   useGame,
   type MissionState,
@@ -19,6 +20,7 @@ interface Progression {
   fitnessScore: number;
   streak: number;
   visitedZones: WorldZoneId[];
+  stamps: WorldZoneId[];
 }
 
 interface SaveFile {
@@ -46,9 +48,6 @@ const num = (v: unknown, fallback: number, min: number, max: number) => {
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
 };
-
-const bool = (v: unknown, fallback: boolean) =>
-  typeof v === "boolean" ? v : fallback;
 
 function safeStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -121,6 +120,9 @@ export function sanitizeProgression(raw: unknown): Progression {
     fitnessScore: Math.round(num(p.fitnessScore, 87, 0, 100)),
     streak: Math.round(num(p.streak, 4, 0, 100000)),
     visitedZones: visited,
+    stamps: Array.isArray(p.stamps)
+      ? p.stamps.filter((z): z is WorldZoneId => CIRCUIT.includes(z as WorldZoneId))
+      : [],
   };
 }
 
@@ -179,6 +181,7 @@ export function writeSave() {
       fitnessScore: s.fitnessScore,
       streak: s.streak,
       visitedZones: s.visitedZones,
+      stamps: s.stamps,
     },
     missions: s.missions,
   };
@@ -215,6 +218,7 @@ export function initPersistence() {
       fitnessScore: save.progression.fitnessScore,
       streak: save.progression.streak,
       visitedZones: save.progression.visitedZones,
+      stamps: save.progression.stamps,
       missions: save.missions,
       viewMode: save.settings.viewMode ?? useGame.getState().viewMode,
     });
@@ -228,7 +232,8 @@ export function initPersistence() {
       state.fitnessScore === prev.fitnessScore &&
       state.streak === prev.streak &&
       state.missions === prev.missions &&
-      state.visitedZones === prev.visitedZones
+      state.visitedZones === prev.visitedZones &&
+      state.stamps === prev.stamps
     )
       return;
     if (writeTimer != null) window.clearTimeout(writeTimer);

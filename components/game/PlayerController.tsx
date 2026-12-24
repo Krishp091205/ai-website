@@ -3,277 +3,314 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { COLLISION_MAP, PROPS, ROOM_BY_ID, TERMINALS } from "./level";
-import { useGame, type WorldZoneId } from "./store";
+import { COLLISION_MAP, PROPS, ROOM_BY_ID, STAGE, TERMINALS } from "./level";
+import { IS_MOBILE, useGame, type WorldZoneId } from "./store";
 import { useInput } from "./input";
 import { sound } from "./sound";
-import { IS_MOBILE } from "./store";
+import { BEATS, GOOD_WINDOW, PERFECT_WINDOW, live, set as rhythm } from "./live";
+import { LIFT_Y } from "./three/poses";
 
-const PLAYER_RADIUS = 0.5;
-const ACCEL = 60;
-const DECEL = 55;
-const MAX_SPEED = 5.5;
-const SPRINT_MULT = 1.7;
-const JUMP_VELOCITY = 6.2;
-const GRAVITY = 16;
-const EYE_HEIGHT = 1.62;
+const RADIUS = 0.45;
+const MAX_SPEED = 5.2;
+const SPRINT_MULT = 1.75;
+const JUMP_VELOCITY = 6.4;
+const GRAVITY = 17;
+const ZONES: WorldZoneId[] = ["cardio", "strength", "recovery", "weights", "functional", "exit"];
 
-interface InteractTarget {
-  id: string;
-  label: string;
-  sub: string;
-  accent: string;
-  xp: number;
-  terminal?: string;
+const SOLIDS: [number, number, number][] = [
+  ...PROPS.filter((p) => p.solid).map((p): [number, number, number] => [p.position[0], p.position[2], p.solid]),
+  ...TERMINALS.map((t): [number, number, number] => [t.position[0], t.position[2], 0.75]),
+  ...[-14, 14].flatMap((x) => [-10, 10].map((z): [number, number, number] => [x, z, 0.55])),
+  [3.9, 3.4, 0.45],
+  [-3.9, -3.4, 0.45],
+];
+
+function zoneAt(x: number, z: number): WorldZoneId {
+  for (const id of ZONES) {
+    const m = ROOM_BY_ID[id];
+    if (x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1) return id;
+  }
+  return "entry";
+}
+
+const groundAt = (x: number, z: number) => (Math.hypot(x, z) < STAGE.r ? STAGE.h : 0);
+
+/** Nearest thing to use. Index into PROPS, or PROPS.length + n for a kiosk. */
+function findTarget(): number {
+  let best = -1;
+  let bestD = Infinity;
+  PROPS.forEach((p, i) => {
+    const d = Math.hypot(live.x - p.position[0], live.z - p.position[2]);
+    if (d <= p.radius && d < bestD) [best, bestD] = [i, d];
+  });
+  TERMINALS.forEach((t, i) => {
+    const d = Math.hypot(live.x - t.position[0], live.z - t.position[2]);
+    if (d <= t.radius && d < bestD) [best, bestD] = [PROPS.length + i, d];
+  });
+  return best;
+}
+
+const typing = (e: KeyboardEvent) =>
+  e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]");
+
+/** Advance the beat, and count a beat nobody pressed as a miss. */
+function tickWorkout(dt: number) {
+  const st = useGame.getState();
+  rhythm.t += dt;
+  if (rhythm.repAge >= 0) {
+    rhythm.repAge += dt;
+    if (rhythm.repAge > rhythm.repDur) rhythm.repAge = -1;
+  }
+  if (!rhythm.half && rhythm.t > rhythm.nextAt - rhythm.period / 2) {
+    rhythm.half = true;
+    sound.hat();
+  }
+  if (rhythm.t >= rhythm.nextAt && rhythm.t - dt < rhythm.nextAt) sound.kick(rhythm.combo, rhythm.beat);
+  if (rhythm.t > rhythm.nextAt + GOOD_WINDOW) {
+    if (!rhythm.judged) st.judgeRep("miss");
+    rhythm.judged = false;
+    rhythm.half = false;
+    rhythm.beat += 1;
+    // the pace climbs while the combo holds
+    rhythm.period = Math.max(0.72, 1.05 - rhythm.combo * 0.035);
+    rhythm.nextAt += rhythm.period;
+    if (rhythm.beat >= BEATS) st.finishWorkout(PROPS[rhythm.index].zone);
+  }
+}
+
+export function pressBeat() {
+  if (!rhythm.active || rhythm.judged) return;
+  const off = Math.abs(rhythm.t - rhythm.nextAt);
+  if (off > rhythm.period * 0.55) return; // far too early: ignore, do not punish
+  rhythm.judged = true;
+  useGame.getState().judgeRep(off <= PERFECT_WINDOW ? "perfect" : off <= GOOD_WINDOW ? "good" : "miss");
 }
 
 export default function PlayerController() {
-  const pos = useRef(new THREE.Vector3(...useGame.getState().playerPos));
   const vel = useRef(new THREE.Vector3());
-  const yaw = useRef(useGame.getState().playerRot);
-  const pitch = useRef(-0.05);
-  const onGround = useRef(true);
-  const target = useRef<InteractTarget | null>(null);
+  const stride = useRef(0);
+  const target = useRef(-2);
 
-  const settings = useGame((s) => s.settings);
-
-  const zoneAt = (x: number, z: number): WorldZoneId => {
-    const ids: WorldZoneId[] = ["cardio", "strength", "recovery", "weights", "functional", "exit"];
-    for (const id of ids) {
-      const m = ROOM_BY_ID[id];
-      if (x >= m.x0 && x <= m.x1 && z >= m.z0 && z <= m.z1) return id;
-    }
-    return "entry";
-  };
-
-  const findTarget = (): InteractTarget | null => {
-    const p = pos.current;
-    let best: InteractTarget | null = null;
-    let bestD = Infinity;
-    for (const pr of PROPS) {
-      const d = Math.hypot(p.x - pr.position[0], p.z - pr.position[2]);
-      if (d <= pr.radius && d < bestD) {
-        bestD = d;
-        best = { id: `p:${pr.label}@${pr.position[0].toFixed(1)},${pr.position[2].toFixed(1)}`, label: pr.label, sub: pr.sub, accent: pr.accent, xp: pr.xp };
-      }
-    }
-    for (const t of TERMINALS) {
-      const d = Math.hypot(p.x - t.position[0], p.z - t.position[2]);
-      if (d <= t.radius && d < bestD) {
-        bestD = d;
-        best = { id: `t:${t.id}`, label: t.label.toUpperCase(), sub: `ACCESS ${t.label.toUpperCase()}`, accent: t.accent, xp: 6, terminal: t.id };
-      }
-    }
-    return best;
-  };
-
-  useFrame((state, rawDelta) => {
-    const delta = Math.min(rawDelta, 0.033);
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
     const st = useGame.getState();
     const input = useInput.getState();
-    if (st.portalOpen || st.screen !== "gym") return;
 
-    // ---- rotation from look ----
-    const sens = settings.mouseSensitivity * 0.0022 * (IS_MOBILE ? 1.6 : 1);
-    if (Math.abs(input.lookX) > 0) {
-      yaw.current -= input.lookX * sens;
-      useInput.setState({ lookX: 0 });
+    if (st.screen !== "gym") {
+      input.drain();
+      return;
     }
-    if (Math.abs(input.lookY) > 0) {
-      pitch.current -= input.lookY * sens;
-      pitch.current = THREE.MathUtils.clamp(pitch.current, -1.35, 1.35);
-      useInput.setState({ lookY: 0 });
+    if (st.portalNext) {
+      live.speed = 0;
+      vel.current.set(0, 0, 0);
+      input.drain();
+      return;
     }
 
-    // ---- movement input ----
-    let fwd = input.fwd;
-    let strafe = input.strafe;
-    if (IS_MOBILE && input.joyActive) {
-      fwd = -input.joy.y;
-      strafe = input.joy.x;
+    // ---- training: the station holds the player ----
+    if (st.workout) {
+      if (rhythm.active) tickWorkout(dt);
+      const p = PROPS[rhythm.index];
+      const k = 1 - Math.exp(-dt * 9);
+      live.x += (p.position[0] - live.x) * k;
+      live.z += (p.position[2] - live.z) * k;
+      live.y += ((LIFT_Y[p.kind] ?? 0) - live.y) * k;
+      live.face += Math.atan2(Math.sin(p.rotY - live.face), Math.cos(p.rotY - live.face)) * k;
+      live.speed = 0;
+      vel.current.set(0, 0, 0);
+      input.drain();
+      return;
     }
-    const len = Math.hypot(fwd, strafe);
-    if (len > 1) { fwd /= len; strafe /= len; }
-    const sprinting = input.sprint && fwd > 0;
-    const maxSpeed = MAX_SPEED * (sprinting ? SPRINT_MULT : 1);
 
-    const sinY = Math.sin(yaw.current);
-    const cosY = Math.cos(yaw.current);
-    const wishX = (-sinY * fwd + cosY * strafe) * maxSpeed;
-    const wishZ = (-cosY * fwd - sinY * strafe) * maxSpeed;
+    // ---- look ----
+    const sens = st.settings.mouseSensitivity * (IS_MOBILE ? 0.0052 : 0.0022);
+    live.yaw -= input.lookX * sens;
+    live.pitch = THREE.MathUtils.clamp(live.pitch - input.lookY * sens, -0.95, 0.6);
 
-    const accelFactor = (fwd || strafe || (IS_MOBILE && input.joyActive) ? ACCEL : DECEL);
-    const k = Math.min(1, accelFactor * delta * 0.55);
-    vel.current.x += (wishX - vel.current.x) * k;
-    vel.current.z += (wishZ - vel.current.z) * k;
+    // ---- move ----
+    let fwd = input.fwd + input.joy.y;
+    let side = input.strafe + input.joy.x;
+    const len = Math.hypot(fwd, side);
+    if (len > 1) { fwd /= len; side /= len; }
+    const sprint = (input.sprint || (input.joyActive && len > 0.98 && input.sprint)) && len > 0.1;
+    const max = MAX_SPEED * (sprint ? SPRINT_MULT : 1);
+    const sin = Math.sin(live.yaw), cos = Math.cos(live.yaw);
+    const wx = (-sin * fwd + cos * side) * max;
+    const wz = (-cos * fwd - sin * side) * max;
+    // frame-rate independent: quick to start, a touch of slide to stop
+    const k = 1 - Math.exp(-dt * (len > 0.05 ? 11 : 9) * (live.grounded ? 1 : 0.35));
+    vel.current.x += (wx - vel.current.x) * k;
+    vel.current.z += (wz - vel.current.z) * k;
 
-    // ---- jump & gravity ----
-    if (input.jump && onGround.current) {
+    if (input.jump && live.grounded) {
       vel.current.y = JUMP_VELOCITY;
-      onGround.current = false;
+      live.grounded = false;
       useInput.setState({ jump: false });
       sound.hover();
     }
-    vel.current.y -= GRAVITY * delta;
-    if (pos.current.y <= 0 && vel.current.y <= 0) {
-      pos.current.y = 0;
-      vel.current.y = 0;
-      onGround.current = true;
-    }
 
-    // ---- integrate + collide ----
-    const prevX = pos.current.x;
-    const prevZ = pos.current.z;
-    pos.current.x += vel.current.x * delta;
-    pos.current.z += vel.current.z * delta;
-    const body = { x: pos.current.x, z: pos.current.z };
-    let collided = false;
-    for (let i = 0; i < 3; i++) {
+    // ---- collide ----
+    let x = live.x + vel.current.x * dt;
+    let z = live.z + vel.current.z * dt;
+    for (let pass = 0; pass < 3; pass++) {
       let hit = false;
       for (const r of COLLISION_MAP) {
-        const cx = THREE.MathUtils.clamp(body.x, r[0], r[2]);
-        const cz = THREE.MathUtils.clamp(body.z, r[1], r[3]);
-        const dx = body.x - cx;
-        const dz = body.z - cz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= PLAYER_RADIUS * PLAYER_RADIUS) continue;
-        if (d2 > 1e-9) {
-          const d = Math.sqrt(d2);
-          const push = PLAYER_RADIUS - d;
-          body.x += (dx / d) * push;
-          body.z += (dz / d) * push;
-        } else {
-          const l = body.x - r[0];
-          const rr = r[2] - body.x;
-          const u = body.z - r[1];
-          const dd = r[3] - body.z;
-          const m = Math.min(l, rr, u, dd);
-          if (m === l) body.x = r[0] - PLAYER_RADIUS;
-          else if (m === rr) body.x = r[2] + PLAYER_RADIUS;
-          else if (m === u) body.z = r[1] - PLAYER_RADIUS;
-          else body.z = r[3] + PLAYER_RADIUS;
-        }
+        const cx = THREE.MathUtils.clamp(x, r[0], r[2]);
+        const cz = THREE.MathUtils.clamp(z, r[1], r[3]);
+        const dx = x - cx, dz = z - cz;
+        const d = Math.hypot(dx, dz);
+        if (d >= RADIUS) continue;
         hit = true;
+        if (d > 1e-4) {
+          x = cx + (dx / d) * RADIUS;
+          z = cz + (dz / d) * RADIUS;
+        } else {
+          const e = [x - r[0], r[2] - x, z - r[1], r[3] - z];
+          const m = e.indexOf(Math.min(...e));
+          if (m === 0) x = r[0] - RADIUS;
+          else if (m === 1) x = r[2] + RADIUS;
+          else if (m === 2) z = r[1] - RADIUS;
+          else z = r[3] + RADIUS;
+        }
       }
-      if (!hit) { collided = false; break; }
-      collided = true;
-    }
-    pos.current.x = body.x;
-    pos.current.z = body.z;
-    if (collided) {
-      if (Math.abs(pos.current.x - prevX) < Math.abs(vel.current.x * delta) * 0.5) vel.current.x = 0;
-      if (Math.abs(pos.current.z - prevZ) < Math.abs(vel.current.z * delta) * 0.5) vel.current.z = 0;
-    }
-
-    // ---- persist position ----
-    useGame.setState({
-      playerPos: [pos.current.x, pos.current.y, pos.current.z],
-      playerRot: yaw.current,
-    });
-    const zn = zoneAt(pos.current.x, pos.current.z);
-    if (zn !== st.currentZone) useGame.getState().setCurrentZone(zn);
-
-    // ---- interaction detection ----
-    target.current = findTarget();
-    const intId = target.current ? target.current.id : null;
-    if (!st.locked && !st.portalOpen) {
-      if (intId !== st.interactingId) {
-        useGame
-          .getState()
-          .setInteraction(intId, target.current ? `${target.current.label} — ${target.current.sub}` : null);
+      for (const [sx, sz, sr] of SOLIDS) {
+        const dx = x - sx, dz = z - sz;
+        const d = Math.hypot(dx, dz);
+        if (d >= sr + RADIUS) continue;
+        hit = true;
+        const n = d || 1;
+        x = sx + ((d ? dx : 1) / n) * (sr + RADIUS);
+        z = sz + (dz / n) * (sr + RADIUS);
       }
-    } else if (st.interactingId) {
-      useGame.getState().setInteraction(null);
+      if (!hit) break;
     }
+    const moved = dt > 0 ? Math.hypot(x - live.x, z - live.z) / dt : 0;
+    live.x = x;
+    live.z = z;
 
-    // ---- E interaction ----
-    if (input.interact && target.current) {
-      const t = target.current;
-      useInput.setState({ interact: false });
-      if (t.terminal) {
-        sound.whoosh();
-        useGame.getState().openPortal(t.terminal as never);
-      } else {
-        sound.whoosh();
-        useGame.getState().beginWorkout(t.id, t.xp, 1, t.label);
-        window.setTimeout(() => {
-          useGame.getState().completeWorkout(t.id, t.xp);
-        }, 1700);
+    const ground = groundAt(x, z);
+    if (live.grounded) {
+      live.y += (ground - live.y) * (1 - Math.exp(-dt * 18));
+      vel.current.y = 0;
+    } else {
+      vel.current.y -= GRAVITY * dt;
+      live.y += vel.current.y * dt;
+      if (live.y <= ground && vel.current.y <= 0) {
+        live.y = ground;
+        live.grounded = true;
+        sound.step(true);
       }
     }
+    live.speed = Math.min(moved, max);
+    if (live.speed > 0.35) {
+      const want = Math.atan2(-vel.current.x, -vel.current.z);
+      live.face += Math.atan2(Math.sin(want - live.face), Math.cos(want - live.face)) * (1 - Math.exp(-dt * 12));
+      stride.current += live.speed * dt;
+      if (stride.current > (sprint ? 2.1 : 1.4) && live.grounded) {
+        stride.current = 0;
+        sound.step(sprint);
+      }
+    }
 
-    // ---- camera data ----
-    state.camera.userData.playerPos = pos.current.clone();
-    state.camera.userData.yaw = yaw.current;
-    state.camera.userData.pitch = pitch.current;
-    state.camera.userData.eye = EYE_HEIGHT;
-    state.camera.userData.velLen = Math.hypot(vel.current.x, vel.current.z);
+    const zone = zoneAt(x, z);
+    if (zone !== st.currentZone) st.setCurrentZone(zone);
+
+    // ---- use ----
+    const t = findTarget();
+    const id = t < 0 ? null : String(t);
+    if (t !== target.current || id !== st.interactingId) {
+      target.current = t;
+      const label = t < 0 ? null : t < PROPS.length ? PROPS[t].label : `OPEN ${TERMINALS[t - PROPS.length].label}`;
+      st.setInteraction(id, label);
+    }
+    if (input.interact && t >= 0) {
+      sound.whoosh();
+      if (t >= PROPS.length) st.openPortal(TERMINALS[t - PROPS.length].id);
+      else st.beginWorkout(t, PROPS[t]);
+    }
+    input.drain();
   });
 
-  // ---- keyboard listeners ----
+  // ---- keyboard ----
   useEffect(() => {
-    if (IS_MOBILE) return;
-    const map = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      if (["w", "a", "s", "d", " "].includes(key)) e.preventDefault();
-      const k: { fwd?: number; strafe?: number; sprint?: boolean; jump?: boolean } = {};
-      if (key === "w") k.fwd = 1;
-      if (key === "s") k.fwd = -1;
-      if (key === "d") k.strafe = 1;
-      if (key === "a") k.strafe = -1;
-      if (key === "shift") k.sprint = true;
-      if (key === " ") k.jump = true;
-      if (key === "e") useInput.getState().press();
-      useInput.getState().setKeys(k);
+    const key = (down: boolean) => (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      const st = useGame.getState();
+      if (st.screen !== "gym" || st.portalNext || st.mapOpen) return;
+      const k = e.key.toLowerCase();
+      const input = useInput.getState();
+      if (st.workout) {
+        if (!down || e.repeat) return;
+        if (k === "e" || k === " ") {
+          e.preventDefault();
+          pressBeat();
+        }
+        return;
+      }
+      const v = down ? 1 : 0;
+      const release = (axis: "fwd" | "strafe", val: number) => {
+        if (down) input.setKeys({ [axis]: val });
+        else if (input[axis] === val) input.setKeys({ [axis]: 0 });
+      };
+      if (k === "w" || k === "arrowup") release("fwd", 1);
+      else if (k === "s" || k === "arrowdown") release("fwd", -1);
+      else if (k === "d" || k === "arrowright") release("strafe", 1);
+      else if (k === "a" || k === "arrowleft") release("strafe", -1);
+      else if (k === "shift") input.setKeys({ sprint: !!v });
+      else if (k === " ") {
+        // space still presses a focused button
+        if (e.target instanceof HTMLElement && e.target.closest("button")) return;
+        e.preventDefault();
+        if (!e.repeat) input.setKeys({ jump: down });
+      } else if (k === "e" && down && !e.repeat) input.press();
     };
-    const unmap = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      const k: { fwd?: number; strafe?: number; sprint?: boolean; jump?: boolean } = {};
-      if (key === "w") k.fwd = 0;
-      if (key === "s") k.fwd = 0;
-      if (key === "d") k.strafe = 0;
-      if (key === "a") k.strafe = 0;
-      if (key === "shift") k.sprint = false;
-      if (key === " ") k.jump = false;
-      useInput.getState().setKeys(k);
-    };
-    window.addEventListener("keydown", map);
-    window.addEventListener("keyup", unmap);
+    const down = key(true);
+    const up = key(false);
+    const blur = () => useInput.getState().resetAll();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
     return () => {
-      window.removeEventListener("keydown", map);
-      window.removeEventListener("keyup", unmap);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
     };
   }, []);
 
-  // ---- pointer lock (desktop) ----
+  // ---- mouse: click the world to look freely, or drag where locking is blocked ----
   useEffect(() => {
     if (IS_MOBILE) return;
-    const lock = () => {
+    let drag = false;
+    const down = (e: MouseEvent) => {
       const st = useGame.getState();
-      if (st.portalOpen || st.screen !== "gym" || st.locked) return;
-      const target = document
-        .querySelector(".no-pointer-lock")
-        ?.contains?.(document.activeElement);
-      if (target) return;
-      document.body.requestPointerLock?.();
+      if (st.screen !== "gym" || st.portalNext || st.mapOpen || st.workout || st.profilePanel) return;
+      if ((e.target as HTMLElement).closest?.("button, a, input, [role=dialog]")) return;
+      drag = true;
+      try {
+        const r = document.body.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        r?.catch?.(() => {});
+      } catch {
+        /* dragging still works */
+      }
     };
-    const onLockChange = () => {
-      const locked = document.pointerLockElement == null;
-      if (locked) useInput.getState().resetAll();
-      useGame.getState().setLocked(locked);
+    const up = () => { drag = false; };
+    const move = (e: MouseEvent) => {
+      if (document.pointerLockElement || drag) useInput.getState().applyLook(e.movementX, e.movementY);
     };
-    const onMove = (e: MouseEvent) => {
-      useInput.getState().applyLook(e.movementX, e.movementY);
+    const change = () => {
+      const on = document.pointerLockElement != null;
+      if (!on) useInput.getState().resetAll();
+      useGame.setState({ pointerLocked: on });
     };
-    document.addEventListener("mousedown", lock);
-    document.addEventListener("pointerlockchange", onLockChange);
-    document.addEventListener("pointerlockerror", () => {});
-    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("mouseup", up);
+    document.addEventListener("mousemove", move);
+    document.addEventListener("pointerlockchange", change);
     return () => {
-      document.removeEventListener("mousedown", lock);
-      document.removeEventListener("pointerlockchange", onLockChange);
-      document.removeEventListener("pointerlockerror", () => {});
-      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("mouseup", up);
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("pointerlockchange", change);
     };
   }, []);
 

@@ -7,37 +7,38 @@ interface InputState {
   sprint: boolean;
   jump: boolean;
   interact: boolean;
-  mapHeld: boolean;
-  lookX: number; // accumulated yaw from mouse/touch drag (radians)
-  lookY: number; // accumulated pitch (radians)
-  // touch joystick vector in world-relative screen space (-1..1)
+  lookX: number; // pixels moved since the last frame
+  lookY: number;
+  /** touch stick: x right, y forward */
   joy: { x: number; y: number };
   joyActive: boolean;
-  setKeys: (
-    k: Partial<Pick<InputState, "fwd" | "strafe" | "sprint" | "jump">>
-  ) => void;
+  setKeys: (k: Partial<Pick<InputState, "fwd" | "strafe" | "sprint" | "jump">>) => void;
   press: () => void;
-  pressMap: (v: boolean) => void;
   applyLook: (x: number, y: number) => void;
   setJoy: (x: number, y: number, active: boolean) => void;
+  /** clear what this frame used up */
+  drain: () => void;
   resetAll: () => void;
 }
 
-export const useInput = create<InputState>((set) => ({
+export const useInput = create<InputState>((set, get) => ({
   fwd: 0,
   strafe: 0,
   sprint: false,
   jump: false,
   interact: false,
-  mapHeld: false,
   lookX: 0,
   lookY: 0,
   joy: { x: 0, y: 0 },
   joyActive: false,
   setKeys: (k) => set(k),
   press: () => set({ interact: true }),
-  pressMap: (v) => set({ mapHeld: v }),
   applyLook: (x, y) => set((s) => ({ lookX: s.lookX + x, lookY: s.lookY + y })),
-  setJoy: (x, y, active) => set((s) => ({ joy: { x, y }, joyActive: s.joyActive || active })),
-  resetAll: () => set({ interact: false, jump: false, mapHeld: false }),
+  setJoy: (x, y, joyActive) => set({ joy: { x, y }, joyActive }),
+  drain: () => {
+    const s = get();
+    if (s.lookX || s.lookY || s.interact) set({ lookX: 0, lookY: 0, interact: false });
+  },
+  resetAll: () =>
+    set({ fwd: 0, strafe: 0, sprint: false, interact: false, jump: false, joy: { x: 0, y: 0 }, joyActive: false }),
 }));

@@ -1,6 +1,9 @@
 import { create } from "zustand";
+import { CIRCUIT, PROPS } from "./level";
+import { BEATS, live, ripple, set as rhythm, type Judge } from "./live";
+import { sound } from "./sound";
 
-export type Screen = "intro" | "loading" | "profile" | "gym";
+export type Screen = "intro" | "profile" | "gym";
 export type PortalId =
   | "about"
   | "programs"
@@ -18,14 +21,7 @@ export type WorldZoneId =
   | "recovery"
   | "exit";
 
-export type CameraMode = "intro" | "flyIn" | "flyOut" | "content";
 export type ViewMode = "first" | "third";
-
-export interface FlyTarget {
-  to: [number, number, number];
-  look: [number, number, number];
-  mode: CameraMode;
-}
 
 export type Quality = "low" | "medium" | "high" | "ultra";
 
@@ -62,14 +58,24 @@ interface Feedback {
   accent?: string;
 }
 
+/** What the workout HUD shows. The frame-by-frame timing is in live.ts. */
+export interface WorkoutView {
+  index: number;
+  label: string;
+  sub: string;
+  xp: number;
+  marks: Judge[];
+  combo: number;
+  bestCombo: number;
+  result: null | { grade: "S" | "A" | "B" | "C"; xp: number; stamped: boolean; circuitDone: boolean };
+}
+
 interface GameState {
   screen: Screen;
   portalOpen: PortalId | null;
-  cameraMode: CameraMode;
   viewMode: ViewMode;
-  flyTarget: FlyTarget | null;
-  contentLook: [number, number, number] | null;
-  flash: "bright" | "dark" | null;
+  /** content panel being opened; drives the camera and the colour wipe */
+  portalNext: PortalId | null;
   cursor: { label: string | null; sub: string | null; x: number; y: number };
   objective: string;
   objectiveDone: boolean;
@@ -78,11 +84,8 @@ interface GameState {
   replayIntro: boolean;
   profilePanel: boolean;
   gymEntries: number;
-  loadingProgress: number;
 
   // ---- Player / progression ----
-  playerPos: [number, number, number];
-  playerRot: number;
   level: number;
   fitnessScore: number;
   xp: number;
@@ -92,6 +95,7 @@ interface GameState {
   interactingId: string | null;
   feedback: Feedback[];
   locked: boolean;
+  pointerLocked: boolean;
   missions: Record<string, MissionState>;
   visitedZones: WorldZoneId[];
   /** increments whenever the player is teleported (e.g. from the gym map) */
@@ -100,24 +104,24 @@ interface GameState {
   setScreen: (s: Screen) => void;
   setReplayIntro: (v: boolean) => void;
   setProfilePanel: (v: boolean) => void;
-  openPortal: (id: PortalId, target?: { to: FlyTarget["to"]; look: FlyTarget["look"] }) => void;
+  openPortal: (id: PortalId) => void;
   closePortal: () => void;
-  setFlyTarget: (t: FlyTarget | null) => void;
-  completeFly: () => void;
   setCursor: (c: Partial<GameState["cursor"]>) => void;
   setObjective: (o: string, done?: boolean) => void;
   setSettings: (s: Partial<Settings>) => void;
-  setLoadingProgress: (p: number) => void;
-  setPlayerPos: (p: [number, number, number]) => void;
-  setPlayerRot: (r: number) => void;
   setViewMode: (v: ViewMode) => void;
   setCurrentZone: (z: WorldZoneId) => void;
   setInteraction: (id: string | null, label?: string | null) => void;
   setLocked: (v: boolean) => void;
   mapOpen: boolean;
   setMapOpen: (v: boolean) => void;
-  beginWorkout: (id: string, xp: number, fitness: number, label: string) => void;
-  completeWorkout: (id: string, xp: number) => void;
+  workout: WorkoutView | null;
+  stamps: WorldZoneId[];
+  beginWorkout: (index: number, p: { label: string; sub: string; xp: number; kind: typeof rhythm.kind }) => void;
+  judgeRep: (j: Judge) => void;
+  finishWorkout: (zone: WorldZoneId) => void;
+  closeWorkout: () => void;
+  notify: (text: string, accent?: string) => void;
   resetProgression: () => void;
   acceptMission: (id: string, xpReward: number) => void;
   toggleMissionExercise: (id: string, exercise: string, total: number) => void;
@@ -128,24 +132,10 @@ interface GameState {
 
 const LEVEL_THRESHOLDS = [500, 1200, 2400, 4000, 6000, 8500, 12000, 17000, 24000];
 
-const ZONE_LABEL: Record<WorldZoneId, string> = {
-  entry: "ENTRY",
-  cardio: "CARDIO",
-  strength: "STRENGTH",
-  weights: "FREE WEIGHTS",
-  functional: "FUNCTIONAL",
-  recovery: "RECOVERY",
-  exit: "EXIT",
-};
-
-const EXPLORABLE_ZONES: WorldZoneId[] = [
-  "cardio",
-  "strength",
-  "weights",
-  "functional",
-  "recovery",
-  "exit",
-];
+/** XP needed to leave a level. */
+export function xpForLevel(level: number) {
+  return LEVEL_THRESHOLDS[level - 1] ?? 6000 + (level - 10) * 1500;
+}
 
 function applyXp(level: number, xpInto: number, amount: number) {
   let nextLevel = level;
@@ -153,7 +143,7 @@ function applyXp(level: number, xpInto: number, amount: number) {
   let leveled = false;
   let guard = 0;
   while (guard++ < 20) {
-    const need = LEVEL_THRESHOLDS[nextLevel - 1] ?? 6000 + (nextLevel - 10) * 1500;
+    const need = xpForLevel(nextLevel);
     if (nextXp >= need) {
       nextXp -= need;
       nextLevel += 1;
@@ -166,22 +156,16 @@ function applyXp(level: number, xpInto: number, amount: number) {
 export const useGame = create<GameState>((set, get) => ({
   screen: "intro",
   portalOpen: null,
-  cameraMode: "intro",
   viewMode: "third",
-  flyTarget: null,
-  contentLook: null,
-  flash: null,
+  portalNext: null,
   cursor: { label: null, sub: null, x: -100, y: -100 },
-  objective: "Enter the GYMVERSE",
+  objective: "EXPLORE THE TRAINING FLOOR",
   objectiveDone: false,
   soundOn: false,
   replayIntro: true,
   profilePanel: false,
   gymEntries: 0,
-  loadingProgress: 0,
 
-  playerPos: [0, 0, 4],
-  playerRot: Math.PI,
   level: 27,
   fitnessScore: 87,
   xp: 4820,
@@ -191,6 +175,7 @@ export const useGame = create<GameState>((set, get) => ({
   interactingId: null,
   feedback: [],
   locked: false,
+  pointerLocked: false,
   missions: {},
   visitedZones: [],
   teleportSeq: 0,
@@ -214,60 +199,43 @@ export const useGame = create<GameState>((set, get) => ({
     set({
       screen,
       portalOpen: null,
+      portalNext: null,
+      workout: null,
       profilePanel: false,
-      cameraMode: screen === "gym" ? "flyIn" : get().cameraMode,
       gymEntries: screen === "gym" ? get().gymEntries + 1 : get().gymEntries,
     }),
   setReplayIntro: (v) => set({ replayIntro: v }),
   setProfilePanel: (v) => set({ profilePanel: v }),
   openPortal: (id) => {
-    const pp = get().playerPos;
-    const to: [number, number, number] = [pp[0], pp[1] + 2, pp[2]];
-    set({
-      cameraMode: "flyIn",
-      portalOpen: null,
-      flash: "bright",
-      flyTarget: { to, look: [pp[0], pp[1] + 1, pp[2] - 4], mode: "flyIn" },
-      contentLook: [pp[0], pp[1] + 1, pp[2] - 4],
-      objective: `ACCESSING ${id.toUpperCase()} ZONE`,
-      objectiveDone: false,
-      locked: true,
-    });
+    if (get().portalOpen || get().portalNext) return;
+    set({ portalNext: id, locked: true, interaction: null, interactingId: null });
     window.setTimeout(() => {
-      set({ portalOpen: id, cameraMode: "content", flyTarget: null, flash: null });
-    }, 450);
+      if (get().portalNext === id) set({ portalOpen: id });
+    }, MOTION_PREF ? 0 : 420);
     try {
-      if (typeof window !== "undefined")
-        window.history.replaceState(null, "", `#zone/${id}`);
+      window.history.replaceState(null, "", `#zone/${id}`);
     } catch {
       /* ignore */
     }
   },
   closePortal: () => {
-    const pp = get().playerPos;
-    const to: [number, number, number] = [pp[0], pp[1] + 2, pp[2]];
-    set({ cameraMode: "flyOut", portalOpen: null, contentLook: null, flash: "dark", locked: false, flyTarget: { to, look: [pp[0], pp[1] + 1, pp[2] - 4], mode: "flyOut" } });
-    window.setTimeout(() => {
-      set({ cameraMode: "flyIn", flyTarget: null, flash: null, locked: false });
-    }, 450);
+    set({ portalOpen: null, portalNext: null, locked: false });
     try {
-      if (typeof window !== "undefined")
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
     } catch {
       /* ignore */
     }
   },
-  setFlyTarget: (t) => set({ flyTarget: t }),
-  completeFly: () => set({ flyTarget: null }),
-  setCursor: (c) => set({ cursor: { ...get().cursor, ...c } }),
+  setCursor: (c) => {
+    const cur = get().cursor;
+    if (Object.entries(c).every(([k, v]) => cur[k as keyof typeof cur] === v)) return;
+    set({ cursor: { ...cur, ...c } });
+  },
   setObjective: (objective, done = false) => set({ objective, objectiveDone: done }),
   setSettings: (s) => {
     const next = { ...get().settings, ...s };
     set({ settings: next, viewMode: next.viewMode ?? get().viewMode });
   },
-  setLoadingProgress: (p) => set({ loadingProgress: p }),
-  setPlayerPos: (p) => set({ playerPos: p }),
-  setPlayerRot: (r) => set({ playerRot: r }),
   setViewMode: (v) => set({ viewMode: v, settings: { ...get().settings, viewMode: v } }),
   setCurrentZone: (z) => {
     const st = get();
@@ -281,43 +249,98 @@ export const useGame = create<GameState>((set, get) => ({
   mapOpen: false,
   setMapOpen: (v) => set({ mapOpen: v }),
 
-  beginWorkout: (id, xp, fitness, label) => {
-    const f = get().feedback;
-    const fid = Date.now() + Math.random();
-    const next = [...f.slice(-3), { id: fid, text: `[ ${label.toUpperCase()} STARTED ]` }];
-    set({ feedback: next, interactingId: id, interaction: null });
+  workout: null,
+  stamps: [],
+
+  notify: (text, accent) => {
+    const id = Date.now() + Math.random();
+    set({ feedback: [...get().feedback.slice(-3), { id, text, accent }] });
+    window.setTimeout(() => {
+      set({ feedback: get().feedback.filter((f) => f.id !== id) });
+    }, 2200);
   },
 
-  completeWorkout: (id, xp) => {
+  beginWorkout: (index, p) => {
+    Object.assign(rhythm, {
+      active: true,
+      index,
+      kind: p.kind,
+      t: 0,
+      nextAt: 2,
+      period: 1.05,
+      beat: 0,
+      judged: false,
+      repAge: -1,
+      effort: 0.35,
+      combo: 0,
+      half: false,
+    });
+    set({
+      interaction: null,
+      interactingId: null,
+      workout: { index, label: p.label, sub: p.sub, xp: p.xp, marks: [], combo: 0, bestCombo: 0, result: null },
+    });
+  },
+
+  judgeRep: (j) => {
+    const w = get().workout;
+    if (!w || w.result) return;
+    const combo = j === "miss" ? 0 : w.combo + 1;
+    rhythm.combo = combo;
+    if (j === "miss") {
+      rhythm.effort = Math.max(0.25, rhythm.effort - 0.2);
+      sound.miss();
+    } else {
+      rhythm.repAge = 0;
+      rhythm.repDur = rhythm.period * 0.8;
+      rhythm.effort = Math.min(1, rhythm.effort + (j === "perfect" ? 0.14 : 0.07));
+      live.punch = j === "perfect" ? 1 : 0.45;
+      ripple(j === "perfect" ? 1 : 0.4);
+      sound.clank(combo, j === "perfect");
+      try {
+        if (!MOTION_PREF) navigator.vibrate?.(j === "perfect" ? 18 : 8);
+      } catch {
+        /* unsupported */
+      }
+    }
+    set({ workout: { ...w, marks: [...w.marks, j], combo, bestCombo: Math.max(w.bestCombo, combo) } });
+  },
+
+  finishWorkout: (zone) => {
     const s = get();
-    const res = applyXp(s.level, s.xp, xp);
-    const newFitness = Math.min(100, s.fitnessScore + 1);
-    const msgs: string[] = [`+${xp} XP`, "WORKOUT COMPLETE"];
-    if (res.leveled) msgs.push("LEVEL UP!");
-    const seq = msgs.map((text, i) => ({
-      id: Date.now() + i + Math.random(),
-      text,
-      accent: text === "LEVEL UP!" ? "#ffe0a3" : text.startsWith("+") ? "#e8c46a" : "#fff1d6",
-    }));
+    const w = s.workout;
+    if (!w || w.result) return;
+    rhythm.active = false;
+    const score =
+      w.marks.reduce((n, m) => n + (m === "perfect" ? 1 : m === "good" ? 0.6 : 0), 0) / BEATS;
+    const grade = score >= 0.88 ? "S" : score >= 0.68 ? "A" : score >= 0.4 ? "B" : "C";
+    const stamped = CIRCUIT.includes(zone) && !s.stamps.includes(zone);
+    const stamps = stamped ? [...s.stamps, zone] : s.stamps;
+    const circuitDone = stamped && stamps.length === CIRCUIT.length;
+    const gained = Math.round(w.xp * (1 + score)) + (circuitDone ? 250 : 0);
+    const res = applyXp(s.level, s.xp, gained);
     set({
       xp: res.xp,
       level: res.level,
-      fitnessScore: newFitness,
+      fitnessScore: Math.min(100, s.fitnessScore + 1),
       streak: s.streak + 1,
-      feedback: [...s.feedback.slice(-2), ...seq],
-      interactingId: null,
-      interaction: null,
+      stamps,
+      objective: circuitDone ? "ARENA CIRCUIT COMPLETE" : s.objective,
+      objectiveDone: circuitDone || s.objectiveDone,
+      workout: { ...w, result: { grade, xp: gained, stamped, circuitDone } },
     });
-    if (res.leveled) {
-      window.setTimeout(() => {
-        useGame.setState({ flash: "bright" });
-        window.setTimeout(() => useGame.setState({ flash: null }), 600);
-      }, 300);
-    }
+    ripple(circuitDone ? 1.6 : 1.2);
+    sound.finish(grade === "S" || circuitDone);
+    if (res.leveled) window.setTimeout(() => get().notify("LEVEL UP!", "#ffc93c"), 600);
+  },
+
+  closeWorkout: () => {
+    rhythm.active = false;
+    set({ workout: null });
   },
 
   resetProgression: () =>
-    set({ level: 27, fitnessScore: 87, xp: 4820, streak: 4, missions: {}, visitedZones: [] }),
+    set({ level: 27, fitnessScore: 87, xp: 4820, streak: 4, missions: {}, visitedZones: [], stamps: [] }),
 
   acceptMission: (id, xpReward) => {
     const s = get();
@@ -366,13 +389,6 @@ export const useGame = create<GameState>((set, get) => ({
     if (!m || m.status === "completed") return;
     const res = applyXp(s.level, s.xp, m.xpReward);
     const now = Date.now();
-    const msgs = [`+${m.xpReward} XP`, "MISSION COMPLETE"];
-    if (res.leveled) msgs.push("LEVEL UP!");
-    const seq = msgs.map((text, i) => ({
-      id: Date.now() + i + Math.random(),
-      text,
-      accent: text === "LEVEL UP!" ? "#ffe0a3" : text.startsWith("+") ? "#e8c46a" : "#fff1d6",
-    }));
     set({
       missions: {
         ...s.missions,
@@ -380,44 +396,28 @@ export const useGame = create<GameState>((set, get) => ({
       },
       xp: res.xp,
       level: res.level,
-      feedback: [...s.feedback.slice(-2), ...seq],
       objective: "MISSION COMPLETE — CONTINUE EXPLORING",
       objectiveDone: true,
     });
-    if (res.leveled) {
-      window.setTimeout(() => {
-        useGame.setState({ flash: "bright" });
-        window.setTimeout(() => useGame.setState({ flash: null }), 600);
-      }, 300);
-    }
+    get().notify(`+${m.xpReward} XP`, "#ffc93c");
+    get().notify("MISSION COMPLETE");
+    if (res.leveled) get().notify("LEVEL UP!", "#ffc93c");
   },
 
   enterZone: (zone) => {
     const s = get();
     if (zone === "entry") return;
     const visited = s.visitedZones.includes(zone) ? s.visitedZones : [...s.visitedZones, zone];
-    if (visited.length === 1 && !s.objectiveDone) {
-      set({
-        visitedZones: visited,
-        objective: "EXPLORE THE TRAINING FLOOR",
-        objectiveDone: false,
-      });
-      return;
-    }
-    if (visited.length >= 2 && s.objective === "EXPLORE THE TRAINING FLOOR" && !s.objectiveDone) {
-      set({ visitedZones: visited, objective: "EXPLORE THE TRAINING FLOOR — VISIT A ZONE", objectiveDone: false });
-      return;
-    }
     set({ visitedZones: visited });
   },
 
   teleportTo: (pos, zone) => {
-    set({
-      playerPos: pos,
-      currentZone: zone,
-      teleportSeq: get().teleportSeq + 1,
-      locked: false,
-    });
+    live.x = pos[0];
+    live.z = pos[2];
+    // arrive looking into the room, away from the main stage
+    if (zone !== "entry") live.yaw = Math.atan2(-pos[0], -pos[2]);
+    live.face = live.yaw;
+    set({ currentZone: zone, teleportSeq: get().teleportSeq + 1, locked: false });
     get().enterZone(zone);
   },
 }));
@@ -433,3 +433,9 @@ export const IS_FINE_POINTER = typeof window !== "undefined"
 export const IS_MOBILE = typeof window !== "undefined"
   ? window.matchMedia("(pointer: coarse), (max-width: 768px)").matches
   : false;
+
+/** First station of the first circuit zone not stamped yet; -1 when all done. */
+export function nextStation(stamps: WorldZoneId[]) {
+  const zone = CIRCUIT.find((z) => !stamps.includes(z));
+  return zone ? PROPS.findIndex((p) => p.zone === zone) : -1;
+}

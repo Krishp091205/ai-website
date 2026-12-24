@@ -5,138 +5,194 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { IS_MOBILE, useGame } from "../store";
+import { COLLISION_MAP, PROPS, TERMINALS } from "../level";
+import { live, set as rhythm } from "../live";
+import { MOTION_PREF, useGame } from "../store";
 
-const easeInOutCubic = (t: number) =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+type Shot = "hero" | "follow" | "train" | "kiosk";
 
+const smooth = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+
+/** Is this point inside a wall? Interior walls stop at 3.4 m. */
+function blocked(x: number, y: number, z: number) {
+  if (Math.abs(x) > 37.4 || Math.abs(z) > 31.4) return true;
+  if (y > 3.6) return false;
+  for (const r of COLLISION_MAP) if (x > r[0] - 0.2 && x < r[2] + 0.2 && z > r[1] - 0.2 && z < r[3] + 0.2) return true;
+  return false;
+}
+
+/** Pull `to` back along the line from `from` until nothing is in the way. */
+function clearShot(from: THREE.Vector3, to: THREE.Vector3) {
+  const n = 14;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (blocked(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) {
+      to.lerpVectors(from, to.clone(), Math.max(0.16, (i - 1.2) / n));
+      return;
+    }
+  }
+}
+
+/**
+ * Four shots, one camera. Every change of shot blends from wherever the camera
+ * is right now, so nothing cuts and anything can interrupt anything.
+ */
 export default function CameraRig() {
-  const { camera } = useThree();
-  const fovSetting = useGame((s) => s.settings.fov);
-
-  const pos = useRef(new THREE.Vector3(0, 1.62, 6));
-  const smoothYaw = useRef(0);
-  const smoothPitch = useRef(-0.05);
-  const targetYaw = useRef(0);
-  const targetPitch = useRef(-0.05);
-  const flyFrom = useRef(new THREE.Vector3());
-  const currentFly = useRef(0);
-  const bob = useRef(0);
-
-  // mouse parallax on non-locked fine pointer for menus (subtle)
-  const par = useRef({ x: 0, y: 0 });
+  const { camera, size } = useThree();
+  const par = useRef({ x: 0, y: 0, sx: 0, sy: 0 });
+  const s = useRef({
+    shot: "hero" as Shot,
+    age: 99,
+    dur: 1,
+    fromP: new THREE.Vector3(),
+    fromL: new THREE.Vector3(),
+    pos: new THREE.Vector3(9, 2.4, 3),
+    look: new THREE.Vector3(0, 1.3, 1),
+    pivot: new THREE.Vector3(live.x, live.y + 1.5, live.z),
+    dist: 3.6,
+    p: new THREE.Vector3(),
+    l: new THREE.Vector3(),
+    trainAge: 0,
+    seq: 0,
+  });
 
   useEffect(() => {
-    const onMove = (e: PointerEvent) => {
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
       par.current.x = (e.clientX / window.innerWidth) * 2 - 1;
       par.current.y = (e.clientY / window.innerHeight) * 2 - 1;
     };
-    window.addEventListener("pointermove", onMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onMove);
+    window.addEventListener("pointermove", move, { passive: true });
+    return () => window.removeEventListener("pointermove", move);
   }, []);
 
-  useFrame((state, rawDelta) => {
-    const delta = Math.min(rawDelta, 0.05);
-    const now = performance.now();
+  useFrame(({ clock }, raw) => {
+    const dt = Math.min(raw, 0.05);
     const st = useGame.getState();
-    const t = (now - currentFly.current) / 1000;
+    const c = s.current;
+    const time = MOTION_PREF ? 0 : clock.elapsedTime;
+    const tall = size.width / size.height < 0.8;
 
-    // Smooth FOV
-    const targetFov = fovSetting;
-    const player = state.camera.userData;
-    const sprinting = player && player.velLen > 6;
-    const fovK = 1 - Math.pow(0.001, delta);
-    const pcam = camera as THREE.PerspectiveCamera;
-    if (pcam.isPerspectiveCamera) {
-      pcam.fov += (targetFov + (sprinting ? 5 : 0) - pcam.fov) * fovK;
-      pcam.updateProjectionMatrix();
+    const shot: Shot = st.portalNext ? "kiosk" : st.screen !== "gym" ? "hero" : st.workout ? "train" : "follow";
+    if (shot !== c.shot) {
+      const enter = c.shot === "hero" && shot === "follow";
+      c.fromP.copy(c.pos);
+      c.fromL.copy(c.look);
+      c.dur = MOTION_PREF ? 0.01 : enter ? 2.1 : shot === "kiosk" ? 0.55 : 0.85;
+      c.age = 0;
+      c.shot = shot;
+      c.trainAge = 0;
     }
-
-    // ---- Portal cinematic fly ----
-    const ft = st.flyTarget;
-    if (ft) {
-      if (currentFly.current !== undefined && flyFrom.current && t < 10) {
-        const dur = IS_MOBILE ? 0.5 : 0.55;
-        const p = Math.min(1, t / dur);
-        const e = easeInOutCubic(p);
-        const to = new THREE.Vector3(...ft.to);
-        pos.current.copy(flyFrom.current.clone().lerp(to, e));
-        const look = new THREE.Vector3(...ft.look);
-        pos.current.lerp(to, e);
-        camera.position.copy(pos.current);
-        camera.lookAt(look);
-      }
-      if (t >= 0.6 && !st.portalOpen) {
-        useGame.getState().completeFly();
-        return;
-      }
-      return;
+    if (st.teleportSeq !== c.seq) {
+      c.seq = st.teleportSeq;
+      c.pivot.set(live.x, live.y + 1.5, live.z);
+      c.age = c.dur;
     }
+    c.age += dt;
 
-    // ---- Free movement ----
-    targetYaw.current = player?.yaw ?? targetYaw.current;
-    targetPitch.current = player?.pitch ?? targetPitch.current;
+    // the point the follow camera swings around
+    const kp = 1 - Math.exp(-dt * 15);
+    c.pivot.x += (live.x - c.pivot.x) * kp;
+    c.pivot.z += (live.z - c.pivot.z) * kp;
+    c.pivot.y += (live.y + 1.5 - c.pivot.y) * (1 - Math.exp(-dt * 9));
 
-    // smooth interpolation with slight inertia (no snapping)
-    const lookK = 1 - Math.pow(0.00012, delta);
-    smoothYaw.current += (targetYaw.current - smoothYaw.current) * lookK;
-    smoothPitch.current += (targetPitch.current - smoothPitch.current) * lookK;
-
-    const eye = player?.eye ?? 1.62;
-    const basePos = player?.playerPos
-      ? (player.playerPos as THREE.Vector3)
-      : new THREE.Vector3(st.playerPos[0], st.playerPos[1], st.playerPos[2]);
-
-    const speed = player?.velLen ?? 0;
-    const moving = speed > 0.4;
-    if (moving) bob.current += delta * (sprinting ? 14 : 9);
-    const bobAmt = Math.sin(bob.current) * (moving ? 0.03 : 0);
-
-    if (st.viewMode === "first") {
-      // First-person at eye height
-      const px = basePos.x + par.current.x * 0.02;
-      const py = basePos.y + eye + bobAmt;
-      const pz = basePos.z + par.current.y * 0.02;
-      const damp = 1 - Math.pow(0.0006, delta);
-      pos.current.x += (px - pos.current.x) * damp;
-      pos.current.y += (py - pos.current.y) * damp;
-      pos.current.z += (pz - pos.current.z) * damp;
-      camera.position.copy(pos.current);
-      camera.rotation.order = "YXZ";
-      camera.rotation.y = smoothYaw.current;
-      camera.rotation.x = smoothPitch.current;
-      camera.rotation.z = 0;
+    const P = c.p, L = c.l;
+    if (shot === "hero") {
+      par.current.sx += (par.current.x - par.current.sx) * (1 - Math.exp(-dt * 4));
+      par.current.sy += (par.current.y - par.current.sy) * (1 - Math.exp(-dt * 4));
+      const drift = Math.sin(time * 0.22);
+      if (tall) {
+        P.set(6.9, 1.7, 0.9 + drift * 0.35);
+        L.set(0, -0.72, 0);
+      } else {
+        P.set(4.7, 1.12 - par.current.sy * 0.14, 0.2 + drift * 0.3 + par.current.sx * 0.4);
+        L.set(0, 1.42, 1.62);
+      }
+    } else if (shot === "follow") {
+      const sin = Math.sin(live.yaw), cos = Math.cos(live.yaw);
+      const cp = Math.cos(live.pitch), sp = Math.sin(live.pitch);
+      const f = new THREE.Vector3(-sin * cp, sp, -cos * cp);
+      if (st.viewMode === "first") {
+        P.copy(c.pivot).setY(c.pivot.y + 0.12);
+        L.copy(P).addScaledVector(f, 5);
+      } else {
+        const pv = c.pivot.clone();
+        if (!tall) pv.add(new THREE.Vector3(cos * 0.4, 0.1, -sin * 0.4));
+        P.copy(pv).addScaledVector(f, -(tall ? 4.3 : 3.7));
+        P.y = Math.max(0.35, P.y + 0.25);
+        clearShot(pv, P);
+        // come in fast when a wall is behind, ease back out
+        const want = P.distanceTo(pv);
+        c.dist += (want - c.dist) * (1 - Math.exp(-dt * (want < c.dist ? 22 : 4)));
+        P.sub(pv).setLength(c.dist).add(pv);
+        L.copy(pv).addScaledVector(f, 6);
+      }
+    } else if (shot === "train") {
+      c.trainAge += dt;
+      const p = PROPS[rhythm.index];
+      const lying = p.kind === "benchpress" || p.kind === "mat";
+      const low = p.kind === "rower" || p.kind === "plunge" || lying;
+      const done = !!st.workout?.result;
+      const boxed = p.kind === "sauna"; // walls on both sides: stay in front
+      const a = p.rotY + (boxed ? 0.05 : done ? 0.5 : 0.78) + Math.sin(time * 0.32) * (boxed ? 0.14 : 0.34);
+      const r = done ? (tall ? 6 : 5.2) : (tall ? 5.1 : 3.9) - rhythm.effort * 0.35;
+      const o = new THREE.Vector3(p.position[0], 0, p.position[2]);
+      const head = new THREE.Vector3(o.x, 1.2, o.z);
+      P.set(o.x - Math.sin(a) * r, low ? 1.75 : p.kind === "sauna" ? 1.35 : 0.95, o.z - Math.cos(a) * r);
+      clearShot(head, P);
+      L.set(o.x, (low ? 0.6 : 1.12) - (tall ? 0.35 : done ? 0.5 : 0.08), o.z);
+      // wide screens: athlete left of centre, beat plate on the right
+      if (!tall && !done) L.add(new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(-0.62));
     } else {
-      // Third-person follow with smooth orbit
-      const dist = 3.25;
-      const cosY = Math.cos(smoothYaw.current);
-      const sinY = Math.sin(smoothYaw.current);
-      const cosP = Math.cos(smoothPitch.current + 0.08);
-      const sinP = Math.sin(smoothPitch.current + 0.08);
-      const offset = new THREE.Vector3(
-        -sinY * cosP * dist,
-        sinP * dist + 0.6,
-        -cosY * cosP * dist
-      );
-      const desired = basePos.clone().add(offset);
-      const damp = 1 - Math.pow(0.0004, delta);
-      pos.current.x += (desired.x - pos.current.x) * damp;
-      pos.current.y += (desired.y - pos.current.y) * damp;
-      pos.current.z += (desired.z - pos.current.z) * damp;
-      camera.position.copy(pos.current);
-      const lookAt = basePos.clone().add(new THREE.Vector3(0, 1.45, 0));
-      camera.lookAt(lookAt);
-      // subtle orbit lag on yaw
-      camera.rotation.y = smoothYaw.current;
+      const t = TERMINALS.find((x) => x.id === st.portalNext)!;
+      const near = Math.hypot(live.x - t.position[0], live.z - t.position[2]) < 6;
+      if (near) {
+        // whichever face of the kiosk the player is standing at
+        const nx = Math.sin(t.rotY), nz = Math.cos(t.rotY);
+        const side = (live.x - t.position[0]) * nx + (live.z - t.position[2]) * nz >= 0 ? 1 : -1;
+        P.set(t.position[0] + nx * side * 1.15, 1.62, t.position[2] + nz * side * 1.15);
+        L.set(t.position[0], 1.62, t.position[2]);
+      } else {
+        P.copy(c.fromP).lerp(c.fromL, 0.35);
+        L.copy(c.fromL);
+      }
+    }
+
+    const t = Math.min(1, c.age / c.dur);
+    if (t < 1) {
+      const e = smooth(t);
+      const arc = Math.sin(Math.PI * e);
+      c.pos.lerpVectors(c.fromP, P, e);
+      c.look.lerpVectors(c.fromL, L, e);
+      if (c.dur > 1.5) {
+        // the entrance: swing wide around the stage instead of through it
+        const mid = Math.hypot(c.pos.x, c.pos.z) || 1;
+        const need = 4.4 * arc;
+        if (mid < need) c.pos.z -= need - mid * 0.4;
+        c.pos.y += arc * 0.9;
+        c.look.lerp(new THREE.Vector3(live.x, live.y + 1.2, live.z), arc * 0.85);
+      }
+    } else {
+      c.pos.copy(P);
+      c.look.copy(L);
+    }
+
+    // hit feedback: a short push in, plus a small drop
+    live.punch *= Math.exp(-dt * 7);
+    const punch = MOTION_PREF ? 0 : live.punch;
+    camera.position.copy(c.pos);
+    camera.position.y -= punch * 0.035;
+    camera.lookAt(c.look);
+
+    const cam = camera as THREE.PerspectiveCamera;
+    const sprint = shot === "follow" && live.speed > 6 && !MOTION_PREF ? 7 : 0;
+    const base = shot === "hero" ? (tall ? 50 : 46) : shot === "train" ? (tall ? 54 : 48) : st.settings.fov + (tall ? 4 : 0);
+    const fov = base + sprint - punch * 3.2;
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 8));
+      cam.updateProjectionMatrix();
     }
   });
-
-  // reset fly start when a new flyTarget appears
-  useEffect(() => {
-    flyFrom.current.copy(camera.position);
-    currentFly.current = performance.now();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [useGame((s) => s.flyTarget?.mode)]);
 
   return null;
 }

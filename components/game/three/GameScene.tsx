@@ -1,91 +1,83 @@
 "use client";
 
-import { Suspense, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
+import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { IS_MOBILE, useGame, type Quality } from "../store";
 import CameraRig from "./CameraRig";
+import Crowd from "./Crowd";
+import Fx from "./Fx";
 import GymWorld from "./GymWorld";
+import Player from "./Player";
+import { LIGHT } from "./toon";
 import PlayerController from "../PlayerController";
-import { TOON } from "./toon";
 
-/**
- * Cel-shaded render settings. Flat pop colours, hard bands, no filmic
- * rolloff and no fog — everything stays crisp and readable.
- */
-function resolveQuality(quality: Quality): {
-  dpr: number;
-  shadows: boolean;
-  lightMult: number;
-  antialias: boolean;
-} {
-  if (IS_MOBILE) {
-    return { dpr: 1, shadows: false, lightMult: 1.25, antialias: false };
-  }
-  switch (quality) {
-    case "low":
-      return { dpr: 0.9, shadows: false, lightMult: 1.2, antialias: false };
-    case "medium":
-      return { dpr: 1.1, shadows: true, lightMult: 1.15, antialias: true };
-    case "ultra":
-      return { dpr: 2, shadows: true, lightMult: 1.05, antialias: true };
-    default:
-      return { dpr: 1.6, shadows: true, lightMult: 1.1, antialias: true };
+/** Sharpness range per setting. The game moves inside it to hold the frame rate. */
+function resolveQuality(q: Quality) {
+  const px = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+  if (IS_MOBILE) return { min: 1, max: Math.min(px, q === "low" ? 1 : 1.75), shadows: false };
+  switch (q) {
+    case "low": return { min: 0.7, max: 1, shadows: false };
+    case "medium": return { min: 0.85, max: Math.min(px, 1.25), shadows: true };
+    case "ultra": return { min: 1.25, max: 2, shadows: true };
+    default: return { min: 0.9, max: Math.min(px, 1.75), shadows: true };
   }
 }
 
-/** Two warm practicals give the toon bands a bright side and a soft side. */
-function ArenaLights({ mult }: { mult: number }) {
-  return (
-    <group>
-      <pointLight position={[0, 4.6, -4]} color={TOON.gold} intensity={1.1 * mult} distance={18} decay={2} />
-      <pointLight position={[0, 4.6, 10]} color={TOON.orange} intensity={0.9 * mult} distance={18} decay={2} />
-    </group>
-  );
-}
-
-export default function GameScene() {
+export default function GameScene({ onReady }: { onReady: () => void }) {
   const quality = useGame((s) => s.settings.quality);
+  const covered = useGame((s) => s.portalOpen !== null);
   const q = useMemo(() => resolveQuality(quality), [quality]);
+  const [factor, setFactor] = useState(0.8);
+  // panels are opaque, so stop drawing the gym behind them once the wipe is done
+  const [rest, setRest] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setRest(covered), covered ? 700 : 0);
+    return () => window.clearTimeout(id);
+  }, [covered]);
 
   return (
     <Canvas
-      shadows={{ type: THREE.BasicShadowMap }}
-      dpr={q.dpr}
-      camera={{ fov: 64, near: 0.1, far: 180, position: [0, 1.8, 8] }}
-      gl={{ antialias: q.antialias, powerPreference: "high-performance" }}
+      shadows={q.shadows ? { type: THREE.PCFShadowMap } : false}
+      dpr={q.min + (q.max - q.min) * factor}
+      frameloop={rest ? "demand" : "always"}
+      camera={{ fov: 46, near: 0.08, far: 110, position: [9, 2.4, 3] }}
+      gl={{ antialias: true, powerPreference: "high-performance" }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.NoToneMapping;
+        onReady();
       }}
       className="!fixed inset-0"
+      aria-label="3D view of the GYMVERSE training floor"
+      role="img"
     >
-      <color attach="background" args={["#14110e"]} />
+      <color attach="background" args={["#1b1629"]} />
+      <PerformanceMonitor onChange={({ factor: f }) => setFactor(Math.round(f * 4) / 4)} />
 
+      <PlayerController />
+      <Player />
+      <Crowd />
+      <GymWorld key={String(q.shadows)} baked={!q.shadows} />
+      <Fx />
       <CameraRig />
-      <Suspense fallback={null}>
-        <PlayerController />
-        <GymWorld />
-      </Suspense>
 
-      <ambientLight intensity={0.34 * q.lightMult} color="#fff2d8" />
-      <hemisphereLight args={["#ffe3a8", "#2a2118", 0.4 * q.lightMult]} />
-
-      {/* One hard key light keeps the cel bands clean. */}
+      <ambientLight intensity={LIGHT.fill.power} color={LIGHT.fill.color} />
+      <hemisphereLight args={[LIGHT.sky.top, LIGHT.sky.bottom, LIGHT.sky.power]} />
       <directionalLight
-        position={[-18, 18, 10]}
-        intensity={1.5 * q.lightMult}
-        color="#fff3dc"
+        position={LIGHT.key.pos}
+        intensity={LIGHT.key.power}
+        color={LIGHT.key.color}
         castShadow={q.shadows}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-40}
         shadow-camera-right={40}
-        shadow-camera-top={40}
-        shadow-camera-bottom={-40}
+        shadow-camera-top={36}
+        shadow-camera-bottom={-36}
         shadow-camera-far={80}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.0006}
+        shadow-normalBias={0.04}
       />
-
-      <ArenaLights mult={q.lightMult} />
     </Canvas>
   );
 }
