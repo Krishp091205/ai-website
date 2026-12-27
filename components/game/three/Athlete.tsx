@@ -2,14 +2,16 @@
 
 /* eslint-disable react-hooks/immutability, react-hooks/refs -- posing bones every frame is the point */
 
-import { useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
+import { createPortal, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { EquipmentKind } from "../level";
 import { Builder, type Built } from "./build";
 import { barbell, bossHalf, dumbbell, kettlebell } from "./gear";
 import { JOINTS, newPose, type Pose } from "./poses";
 import { TOON, glowMaterial, inkMaterial, toonMaterial } from "./toon";
+import { isReal } from "./real";
+import { Human, fists, useBody, type Body, type BodyId, type Grip } from "./people";
 
 export interface Look {
   skin: string;
@@ -18,12 +20,14 @@ export interface Look {
   shorts: string;
   shoes: string;
   band?: string;
+  /** which real person wears this in the realistic look */
+  body?: BodyId;
 }
 
-export function Fused({ geo, ink = true, shadow = true, baked }: { geo: Built; ink?: boolean; shadow?: boolean; baked?: boolean }) {
+export function Fused({ geo, ink = true, shadow = true, baked, standing }: { geo: Built; ink?: boolean; shadow?: boolean; baked?: boolean; standing?: boolean }) {
   return (
     <>
-      {geo.toon && <mesh geometry={geo.toon} material={baked ? glowMaterial() : toonMaterial()} castShadow={shadow} receiveShadow />}
+      {geo.toon && <mesh geometry={geo.toon} material={baked ? glowMaterial() : toonMaterial(standing)} castShadow={shadow} receiveShadow />}
       {geo.glow && <mesh geometry={geo.glow} material={glowMaterial()} />}
       {ink && geo.ink && <mesh geometry={geo.ink} material={inkMaterial()} />}
     </>
@@ -82,9 +86,10 @@ function body(l: Look) {
   };
 }
 
-let held: Record<"bar" | "bell" | "kettle" | "med" | "grip" | "bossL" | "bossR", Built> | null = null;
-function heldGear() {
-  return (held ??= {
+type Held = Record<"bar" | "bell" | "kettle" | "med" | "grip" | "bossL" | "bossR", Built>;
+const held: { real?: Held; cartoon?: Held } = {};
+function heldGear(): Held {
+  return (held[isReal() ? "real" : "cartoon"] ??= {
     bar: make((b) => barbell(b)),
     bell: make((b) => dumbbell(b)),
     kettle: make((b) => kettlebell(b)),
@@ -104,13 +109,98 @@ export type Drive = (p: Pose, dt: number, t: number) => { kind: EquipmentKind | 
 const A = new THREE.Vector3();
 const B = new THREE.Vector3();
 
-const bodies = new WeakMap<Look, ReturnType<typeof body>>();
+const bodies = { real: new WeakMap<Look, ReturnType<typeof body>>(), cartoon: new WeakMap<Look, ReturnType<typeof body>>() };
 function bodyOf(l: Look) {
-  if (!bodies.has(l)) bodies.set(l, body(l));
-  return bodies.get(l)!;
+  const seen = bodies[isReal() ? "real" : "cartoon"];
+  if (!seen.has(l)) seen.set(l, body(l));
+  return seen.get(l)!;
 }
 
-export default function Athlete({ look, drive, ink = true, scale = 1, hero = false }: { look: Look; drive: Drive; ink?: boolean; scale?: number; hero?: boolean }) {
+interface AthleteProps { look: Look; drive: Drive; ink?: boolean; scale?: number; hero?: boolean }
+
+/** A real person when the look asks for one, the simple figure otherwise. */
+export default function Athlete(p: AthleteProps) {
+  const body = useBody(p.look.body ?? "a", isReal());
+  if (body === undefined) return null;
+  return body ? <Person {...p} body={body} /> : <Figure {...p} />;
+}
+
+const GRIP: Partial<Record<EquipmentKind, Grip>> = {
+  deadlift: "bar", benchpress: "bar", squatrack: "bar", kettlebell: "bar", rower: "bar", bike: "press", ropes: "hug",
+  dumbbells: "curl", press: "press", medball: "hug",
+};
+
+function Person({ look, drive, scale = 1, hero = false, body }: AthleteProps & { body: Body }) {
+  const g = heldGear();
+  const man = useMemo(() => new Human(body, look, look.body ?? "a"), [body, look]);
+  useEffect(() => () => man.dispose(), [man]);
+  const cur = useMemo(() => newPose(), []);
+  const next = useMemo(() => newPose(), []);
+  const first = useRef(true);
+  const n = useRef<Record<string, THREE.Group | null>>({});
+  const r = (k: string) => (o: THREE.Group | null) => {
+    n.current[k] = o;
+  };
+
+  useFrame(({ clock }, raw) => {
+    const dt = Math.min(raw, 0.05);
+    const o = n.current;
+    if (!o.hold) return;
+    const { kind, snap = 16, bend } = drive(next, dt, clock.elapsedTime);
+    const k = first.current ? 1 : 1 - Math.exp(-dt * snap);
+    first.current = false;
+    for (const j of JOINTS) cur[j] += (next[j] - cur[j]) * k;
+    man.pose(cur, (kind && GRIP[kind]) || "open", dt);
+    man.hold(kind, scale, dt);
+    if (hero && kind === "ropes") {
+      man.handL.getWorldPosition(fists.L);
+      man.handR.getWorldPosition(fists.R);
+    }
+
+    const bar = kind === "deadlift" || kind === "benchpress";
+    o.hold.visible = bar || kind === "kettlebell" || kind === "medball" || kind === "rower";
+    o.back!.visible = kind === "squatrack";
+    o.dL!.visible = o.dR!.visible = kind === "dumbbells" || kind === "press";
+    if (!o.hold.visible) return;
+    o.bar!.visible = bar && bend === undefined;
+    if (o.bossL && o.bossR) {
+      o.bossL.visible = o.bossR.visible = bar && bend !== undefined;
+      o.bossL.rotation.z = bend ?? 0;
+      o.bossR.rotation.z = -(bend ?? 0);
+    }
+    o.kettle!.visible = kind === "kettlebell";
+    o.med!.visible = kind === "medball";
+    o.grip!.visible = kind === "rower";
+    man.between(o.hold.position);
+    o.hold.rotation.x = kind === "kettlebell" ? cur.shL + cur.torso : 0;
+  });
+
+  return (
+    <group scale={scale}>
+      <primitive object={man.root} />
+      {createPortal(<group ref={r("back")} visible={false}><Fused geo={g.bar} /></group>, man.back)}
+      {createPortal(<group ref={r("dL")} visible={false}><Fused geo={g.bell} /></group>, man.handL)}
+      {createPortal(<group ref={r("dR")} visible={false}><Fused geo={g.bell} /></group>, man.handR)}
+      {createPortal(
+        <group ref={r("hold")} visible={false}>
+          <group ref={r("bar")}><Fused geo={g.bar} /></group>
+          {hero && (
+            <>
+              <group ref={r("bossL")} visible={false}><Fused geo={g.bossL} /></group>
+              <group ref={r("bossR")} visible={false}><Fused geo={g.bossR} /></group>
+            </>
+          )}
+          <group ref={r("kettle")}><Fused geo={g.kettle} /></group>
+          <group ref={r("med")} position={[0, -0.05, -0.03]}><Fused geo={g.med} /></group>
+          <group ref={r("grip")}><Fused geo={g.grip} /></group>
+        </group>,
+        man.root
+      )}
+    </group>
+  );
+}
+
+function Figure({ look, drive, ink = true, scale = 1, hero = false }: AthleteProps) {
   const geo = bodyOf(look);
   const g = heldGear();
   const cur = useMemo(() => newPose(), []);

@@ -31,16 +31,16 @@ interface Member {
 const E = -Math.PI / 2;
 export const MEMBERS: Member[] = [
   // a class working in unison under the west windows
-  { p: [-31, 0, -3.6], rot: E, do: "jack", look: { skin: "#a86a42", hair: HAIR[0], top: teal, shorts: "#2c2620", shoes: coral }, phone: true },
-  { p: [-32, 0, 0], rot: E, do: "jack", look: { skin: "#e0a878", hair: HAIR[1], top: coral, shorts: "#352d50", shoes: gold, band: gold }, scale: 0.94, phone: true },
-  { p: [-31, 0, 3.6], rot: E, do: "jack", look: { skin: "#7a4a2c", hair: HAIR[0], top: lime, shorts: "#2c2620", shoes: teal }, scale: 1.04 },
-  { p: [-26, 0, 0], rot: Math.PI / 2, do: "jack", look: { skin: "#c98a5c", hair: HAIR[2], top: orange, shorts: "#191510", shoes: cream, band: orange }, scale: 1.06, phone: true },
+  { p: [-31, 0, -3.6], rot: E, do: "jack", look: { body: "c", skin: "#a86a42", hair: HAIR[0], top: teal, shorts: "#2c2620", shoes: coral }, phone: true },
+  { p: [-32, 0, 0], rot: E, do: "jack", look: { body: "b", skin: "#e0a878", hair: HAIR[1], top: coral, shorts: "#352d50", shoes: gold, band: gold }, scale: 0.94, phone: true },
+  { p: [-31, 0, 3.6], rot: E, do: "jack", look: { body: "a", skin: "#7a4a2c", hair: HAIR[0], top: lime, shorts: "#2c2620", shoes: teal }, scale: 1.04 },
+  { p: [-26, 0, 0], rot: Math.PI / 2, do: "jack", look: { body: "c", skin: "#c98a5c", hair: HAIR[2], top: orange, shorts: "#191510", shoes: cream, band: orange }, scale: 1.06, phone: true },
   // people getting on with it
-  { p: [3.6, 0, -28], rot: Math.PI, do: "treadmill", machine: orange, look: { skin: "#8a5534", hair: HAIR[0], top: lilac, shorts: "#2c2620", shoes: lime, band: cream }, phone: true },
-  { p: [-28.4, 0, -29], rot: Math.PI, do: "deadlift", pace: 2.7, look: { skin: "#d49a6a", hair: HAIR[1], top: gold, shorts: "#352d50", shoes: coral }, scale: 1.08 },
-  { p: [-7.6, 0, 21.2], rot: E, do: "kettlebell", pace: 1.5, look: { skin: "#6a3f26", hair: HAIR[0], top: coral, shorts: "#191510", shoes: teal, band: teal } },
-  { p: [31, 0, -29.4], rot: Math.PI, do: "mat", pace: 3, machine: lilac, look: { skin: "#e0a878", hair: HAIR[2], top: teal, shorts: "#4a3f6b", shoes: gold }, scale: 0.94 },
-  { p: [25.6, 0, 15.2], rot: 0.9, do: "idle", look: { skin: "#a86a42", hair: HAIR[0], top: lime, shorts: "#2c2620", shoes: orange }, scale: 1.05 },
+  { p: [3.6, 0, -28], rot: Math.PI, do: "treadmill", machine: orange, look: { body: "b", skin: "#8a5534", hair: HAIR[0], top: lilac, shorts: "#2c2620", shoes: lime, band: cream }, phone: true },
+  { p: [-28.4, 0, -29], rot: Math.PI, do: "deadlift", pace: 2.7, look: { body: "a", skin: "#d49a6a", hair: HAIR[1], top: gold, shorts: "#352d50", shoes: coral }, scale: 1.08 },
+  { p: [-7.6, 0, 21.2], rot: E, do: "kettlebell", pace: 1.5, look: { body: "c", skin: "#6a3f26", hair: HAIR[0], top: coral, shorts: "#191510", shoes: teal, band: teal } },
+  { p: [31, 0, -29.4], rot: Math.PI, do: "mat", pace: 3, machine: lilac, look: { body: "b", skin: "#e0a878", hair: HAIR[2], top: teal, shorts: "#4a3f6b", shoes: gold }, scale: 0.94 },
+  { p: [25.6, 0, 15.2], rot: 0.9, do: "idle", look: { body: "a", skin: "#a86a42", hair: HAIR[0], top: lime, shorts: "#2c2620", shoes: orange }, scale: 1.05 },
 ];
 
 let blobTex: THREE.Texture | null = null;
@@ -59,7 +59,7 @@ export function Blob({ r = 0.55 }: { r?: number }) {
     return new THREE.CanvasTexture(c);
   })();
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} renderOrder={2}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.034, 0]} renderOrder={2}>
       <planeGeometry args={[r * 2, r * 2]} />
       <meshBasicMaterial map={blobTex} transparent depthWrite={false} />
     </mesh>

@@ -37,11 +37,15 @@ export interface MissionState {
   completedAt: number | null;
 }
 
+/** "real" is the realistic gym, "cartoon" the flat comic-book one. */
+export type GymLook = "real" | "cartoon";
+
 export interface Settings {
   sound: boolean;
   music: boolean;
   cinematics: boolean;
   quality: Quality;
+  look: GymLook;
   hudBrightness: number;
   colorblind: boolean;
   viewMode: ViewMode;
@@ -194,6 +198,7 @@ export const useGame = create<GameState>((set, get) => ({
     music: false,
     cinematics: true,
     quality: "high",
+    look: "real",
     hudBrightness: 1,
     colorblind: false,
     viewMode: "third",

@@ -123,6 +123,31 @@ export default function SettingsPanel({
           </div>
         </div>
 
+        {/* realistic or cartoon */}
+        <div>
+          <div className="text-[11px] tracking-[0.24em] text-white/70">LOOK</div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {(["real", "cartoon"] as const).map((v) => (
+              <button
+                key={v}
+                data-cursor="SELECT"
+                aria-pressed={settings.look === v}
+                onClick={() => {
+                  sound.click();
+                  setSettings({ look: v });
+                }}
+                className={`border px-3 py-2 text-[11px] tracking-[0.22em] transition-colors ${
+                  settings.look === v
+                    ? "border-accent/60 bg-accent/15 text-white"
+                    : "border-line text-white/60 hover:border-accent/40"
+                }`}
+              >
+                {v === "real" ? "REALISTIC" : "CARTOON"}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* quality */}
         <div>
           <div className="text-[11px] tracking-[0.24em] text-white/70">GRAPHICS QUALITY</div>

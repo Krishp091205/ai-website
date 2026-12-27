@@ -10,18 +10,13 @@ import { IS_MOBILE, MOTION_PREF, useGame } from "../store";
 import Athlete, { type Drive } from "./Athlete";
 import { Blob, MEMBERS } from "./Crowd";
 import { cheer, idle } from "./poses";
-import { glowMaterial, toonMaterial } from "./toon";
+import { isReal } from "./real";
+import { silhouette } from "./toon";
 
 const NIGHT = new THREE.Color("#07040f");
 const GOLD = new THREE.Color("#ffc93c");
-const INKED = new THREE.Color("#0b0908");
-const PLAIN = new THREE.Color("#ffffff");
-
-/** Everything solid turns to ink for the held frame at lockout. */
-function silhouette(on: boolean) {
-  toonMaterial().color.copy(on ? INKED : PLAIN);
-  glowMaterial().color.copy(on ? INKED : PLAIN);
-}
+/** film exposure lifts colours, so the realistic look starts from a deeper gold */
+const DEEP_GOLD = new THREE.Color("#d88a00");
 
 /** A black curtain around the stage hides the gym, whatever it is made of. */
 function Curtain() {
@@ -57,10 +52,10 @@ function Curtain() {
     const held = boss.phase === "freeze" && !MOTION_PREF;
     silhouette(held);
     wallMat.uniforms.uD.value = held ? 1.02 : d;
-    wallMat.uniforms.uC.value.copy(held ? GOLD : NIGHT);
+    wallMat.uniforms.uC.value.copy(held ? (isReal() ? DEEP_GOLD : GOLD) : NIGHT);
     floorMat.uniforms.uD.value = d;
     floorMat.uniforms.uF.value = held ? 1 : 0;
-    floorMat.uniforms.uC.value.copy(held ? GOLD : NIGHT);
+    floorMat.uniforms.uC.value.copy(held ? (isReal() ? DEEP_GOLD : GOLD) : NIGHT);
     beamMat.uniforms.uD.value = held || (boss.phase === "intro" && boss.t < 1) ? 0 : d;
   });
   // never leave the shared materials black

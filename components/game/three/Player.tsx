@@ -12,6 +12,7 @@ import { air, cheer, exercise, idle, run } from "./poses";
 import { TOON } from "./toon";
 
 const LOOK: Look = {
+  body: "a",
   skin: "#b9774a", hair: "#17120e", top: TOON.orange, shorts: "#241c3d", shoes: TOON.gold, band: TOON.gold,
 };
 

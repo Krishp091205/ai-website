@@ -74,6 +74,7 @@ export function sanitizeSettings(raw: unknown): Partial<Settings> {
   if (typeof s.motionBlur === "boolean") out.motionBlur = s.motionBlur;
   if (typeof s.quality === "string" && QUALITIES.includes(s.quality as Quality))
     out.quality = s.quality as Quality;
+  if (s.look === "real" || s.look === "cartoon") out.look = s.look;
   if (typeof s.viewMode === "string" && VIEW_MODES.includes(s.viewMode as ViewMode))
     out.viewMode = s.viewMode as ViewMode;
   if ("hudBrightness" in s)
@@ -169,6 +170,7 @@ export function writeSave() {
       sfx: s.settings.sfx,
       cinematics: s.settings.cinematics,
       quality: s.settings.quality,
+      look: s.settings.look,
       hudBrightness: s.settings.hudBrightness,
       colorblind: s.settings.colorblind,
       viewMode: s.settings.viewMode,

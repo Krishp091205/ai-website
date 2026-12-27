@@ -1,6 +1,7 @@
 "use client";
 
 import * as THREE from "three";
+import { inkSolids, isReal, realGlow, realMaterial } from "./real";
 
 /** Four hard light bands — the core of the cel-shaded look. One shared texture. */
 let gradient: THREE.DataTexture | null = null;
@@ -54,6 +55,8 @@ const BANDS = [70, 140, 212, 255];
 export const LIGHT = {
   key: { pos: [16, 26, 14] as [number, number, number], color: "#fff0d4", power: 2.3 },
   fill: { color: "#d9ccff", power: 0.95 },
+  /** the realistic look: ceiling light, almost straight down */
+  real: { pos: [7, 30, 9] as [number, number, number], color: "#fff4e6", power: 2.3 },
   sky: { top: "#ffe9c4", bottom: "#5a3f7a", power: 1 },
 };
 
@@ -85,11 +88,20 @@ export function bakeLight(g: THREE.BufferGeometry) {
 export const floorLight = () => litFactor(new THREE.Vector3(0, 1, 0), new THREE.Color());
 
 /** Three materials draw almost the whole gym: lit colour, unlit glow, ink. */
-export function toonMaterial() {
+export function toonMaterial(standing = false): THREE.Material {
+  if (isReal()) return realMaterial(standing);
   return (toonMat ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() }));
 }
 export function glowMaterial() {
+  if (isReal()) return realGlow();
   return (glowMat ??= new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+}
+/** Everything solid turns to ink for the held frame at lockout. */
+export function silhouette(on: boolean) {
+  inkSolids(on && isReal());
+  toonMat?.color.set(on ? INK : "#ffffff");
+  glowMat?.color.set(on ? INK : "#ffffff");
+  if (isReal()) realGlow().color.setScalar(on ? 0 : 1.6);
 }
 /** Inside-out hull. Lines thicken with distance so silhouettes stay readable. */
 export function inkMaterial() {

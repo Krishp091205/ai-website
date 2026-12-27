@@ -9,6 +9,7 @@ GYMVERSE is an interactive Next.js site where visitors can enter a walkable 3D g
 - **Walkable 3D arena** built with React Three Fiber and Three.js
 - **Six zones**: Entry, Cardio, Strength, Free Weights, Functional, Recovery, and Exit
 - **Interactive stations** with XP, progression, and HUD feedback
+- **Two looks**: a realistic gym (default) and the original cartoon gym, switched under Menu > Look
 - **Content terminals** for About, Programs, Trainers, Facility, Membership, and Contact
 - **Cinematic UI** with an intro sequence, loading sequence, map, settings, and profile
 
@@ -52,3 +53,7 @@ Set `NEXT_PUBLIC_FORM_ENDPOINT` to a JSON endpoint that accepts contact form sub
 ## Tech stack
 
 Next.js 16, React 19, TypeScript, Tailwind CSS 4, Three.js, React Three Fiber, drei, postprocessing, Framer Motion, GSAP, Lenis, and Zustand.
+
+## Credits
+
+The people in the realistic look come from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT License. The licence text is in `public/people/LICENSE.txt`.

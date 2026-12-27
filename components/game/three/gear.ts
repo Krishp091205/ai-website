@@ -1,5 +1,6 @@
 import type { EquipmentKind } from "../level";
 import type { Builder } from "./build";
+import { isReal } from "./real";
 import { TOON } from "./toon";
 
 /** Every station is modelled around an athlete at the origin, facing -Z. */
@@ -167,16 +168,16 @@ export function gear(b: Builder, kind: EquipmentKind, c: string) {
       b.box(2.4, 0.12, 2.1, WOOD2, { p: [0, 2.4, 0.1] });
       b.box(2.0, 0.1, 0.65, WOOD2, { p: [0, 0.5, 0.62] });
       b.box(0.4, 0.5, 0.4, dark, { p: [0.8, 0.35, -0.5] });
-      for (let i = 0; i < 4; i++) b.ball(0.09, orange, { p: [0.68 + (i % 2) * 0.22, 0.64, -0.6 + (i >> 1) * 0.2], glow: true, seg: 7 });
+      for (let i = 0; i < 4; i++) b.ball(0.09, isReal() ? "#e0631c" : orange, { p: [0.68 + (i % 2) * 0.22, 0.64, -0.6 + (i >> 1) * 0.2], glow: true, seg: 7 });
       b.box(2.0, 0.04, 0.04, orange, { p: [0, 2.28, -0.85], glow: true });
       break;
     case "plunge":
       b.cyl(1.0, 0.9, 0.78, teal, { p: [0, 0.39, 0], seg: 22 });
-      b.cyl(0.88, 0.88, 0.02, "#c8fbff", { p: [0, 0.78, 0], glow: true, seg: 22 });
+      b.cyl(0.88, 0.88, 0.02, "#c8fbff", { p: [0, 0.78, 0], glow: !isReal(), seg: 22 });
       b.ring(0.96, 0.06, cream, { p: [0, 0.79, 0], r: [Math.PI / 2, 0, 0] });
       b.box(0.8, 0.25, 0.4, WOOD, { p: [0, 0.12, -1.2] });
-      b.box(0.3, 0.2, 0.22, "#ffffff", { p: [0.4, 0.82, 0.35], r: [0.3, 0.5, 0], glow: true });
-      b.box(0.24, 0.18, 0.24, "#ffffff", { p: [-0.45, 0.82, 0.4], r: [0.1, 0.9, 0.2], glow: true });
+      b.box(0.3, 0.2, 0.22, "#ffffff", { p: [0.4, 0.82, 0.35], r: [0.3, 0.5, 0], glow: !isReal() });
+      b.box(0.24, 0.18, 0.24, "#ffffff", { p: [-0.45, 0.82, 0.4], r: [0.1, 0.9, 0.2], glow: !isReal() });
       break;
     case "deadlift":
       break;

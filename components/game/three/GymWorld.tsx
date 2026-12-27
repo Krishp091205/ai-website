@@ -13,7 +13,14 @@ import { Builder, type Built } from "./build";
 import { Fused } from "./Athlete";
 import { LOOSE, barbell, gear, plates } from "./gear";
 import { FLOOR_D, FLOOR_W, paintFloor, paintKiosk, paintMural, paintSkyline } from "./paint";
+import { paintLetters, paintRealFloor, paintRealSkyline, paintScreen } from "./paintReal";
+import { isReal, realFloor, realPaint } from "./real";
 import { INK, TOON, ZONE_TOON, bakeLight, canvasTexture, displayFont, floorLight, toonGradient } from "./toon";
+
+/** Give the big painted pictures back to the graphics card when the look changes. */
+function useFree(...things: ({ dispose: () => void } | null)[]) {
+  useEffect(() => () => things.forEach((t) => t?.dispose()), things); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 const LOW = 3.4;
 const flat = (w: number, d: number) => w > d;
@@ -47,9 +54,11 @@ function buildGym(): Built {
   // colour-drenched room interiors, light strip along the top
   for (const r of ROOMS) {
     const col = ZONE_TOON[r.id];
-    const deep = "#" + new THREE.Color(col).multiplyScalar(0.62).getHexString();
+    const deep = isReal() ? col : "#" + new THREE.Color(col).multiplyScalar(0.62).getHexString();
+    // real rooms: pale plaster above, the zone colour as a painted band below
+    const upper = isReal() ? "#" + new THREE.Color("#b9b4aa").lerp(new THREE.Color(col), 0.1).getHexString() : col;
     const panel = (x: number, z: number, w: number, d: number) => {
-      b.box(w, LOW - 0.5, d, col, { p: [x, 1.9, z], ink: false });
+      b.box(w, LOW - 0.5, d, upper, { p: [x, 1.9, z], ink: false });
       b.box(flat(w, d) ? w : 0.13, 0.9, flat(w, d) ? 0.13 : d, deep, { p: [x, 0.8, z], ink: false });
       b.box(w > d ? w : 0.09, 0.07, d > w ? d : 0.09, cream, { p: [x, LOW - 0.12, z], glow: true });
     };
@@ -158,30 +167,39 @@ const HEX = {
   vertexShader: `varying vec2 vP; varying vec3 vW;
     void main(){ vec4 w = modelMatrix*vec4(position,1.); vW=w.xyz; vP=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `varying vec2 vP; varying vec3 vW;
-    uniform float uT,uAge,uPow,uMirror,uDark,uWin; uniform vec3 uA,uB; uniform vec2 uO;
+    uniform float uT,uAge,uPow,uMirror,uDark,uWin,uReal; uniform vec3 uA,uB; uniform vec2 uO;
     float h21(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
     void main(){
-      vec2 p=vP/2.9; vec2 r=vec2(1.,1.7320508), h=r*.5;
+      vec2 at=vP; float far=0.;
+      if(uReal>.5&&uMirror>.5){ // follow the reflection up to the ceiling, 6.3 m above
+        vec3 I=normalize(vW-cameraPosition); far=6.3/max(-I.y,.04); at+=I.xz*far;
+      }
+      vec2 p=at/2.9; vec2 r=vec2(1.,1.7320508), h=r*.5;
       vec2 a=mod(p,r)-h, b=mod(p-h,r)-h; vec2 g=dot(a,a)<dot(b,b)?a:b; vec2 id=p-g;
       vec2 q=abs(g); float e=.5-max(dot(q,normalize(r)),q.x);
-      float blur=mix(.018,.16,uMirror);
+      float blur=mix(.018,uReal>.5?.13+min(far*.0025,.12):.16,uMirror);
       float line=1.-smoothstep(.014,.014+blur,e);
       float halo=exp(-e*11.)*.2;
       float n=h21(floor(id*4.+.5));
       float on=step(.4,n)*(.72+.28*sin(uT*.7+n*30.));
-      float d=length(id*2.9-uO);
+      float d=length(id*2.9-uO); vec2 vQ=at;
       float w=d-uAge*17.;
       float wave=exp(-w*w*.09)*uPow*exp(-uAge*1.1);
+      if(uReal>.5&&uMirror<.5) halo*=.35;
       vec3 col=mix(uA,uB,clamp(wave*1.6,0.,1.));
-      float edge=smoothstep(24.,17.,abs(vP.x))*smoothstep(15.5,12.,abs(vP.y));
+      float edge=smoothstep(24.,17.,abs(vQ.x))*smoothstep(15.5,12.,abs(vQ.y));
       float party=uWin*(.55+.45*sin(d*1.1-uT*7.));
       col=mix(col,.55+.45*cos(6.283*(d*.045-uT*.35+vec3(0.,.33,.67))),party);
       float v=((line*on+halo*on)*(1.-uDark)+party*(line*1.1+.16)+wave*(line*1.4+.35))*edge;
       if(uMirror>.5){
         vec3 V=normalize(cameraPosition-vW);
-        v*=.03+.24*pow(1.-max(V.y,0.),3.);
+        v*=uReal>.5?.012+.34*pow(1.-max(V.y,0.),4.):.03+.24*pow(1.-max(V.y,0.),3.);
       }
-      gl_FragColor=vec4(col*v,1.);
+      #ifdef TONE_MAPPING
+      if(uReal>.5&&uMirror>.5) v*=.4; // drawn straight to the screen, light adds up faster
+      #endif
+      gl_FragColor=vec4(col*v*mix(1.,mix(1.35,1.,uMirror),uReal),1.);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 };
@@ -192,8 +210,8 @@ function HexLights() {
       new THREE.ShaderMaterial({
         ...HEX,
         uniforms: {
-          uT: { value: 0 }, uAge: { value: 99 }, uPow: { value: 0 }, uMirror: { value: mirror }, uDark: { value: 0 }, uWin: { value: 0 },
-          uA: { value: new THREE.Color("#fff0cf") }, uB: { value: new THREE.Color("#ff9a3c") }, uO: { value: new THREE.Vector2() },
+          uT: { value: 0 }, uAge: { value: 99 }, uPow: { value: 0 }, uMirror: { value: mirror }, uDark: { value: 0 }, uWin: { value: 0 }, uReal: { value: isReal() ? 1 : 0 },
+          uA: { value: new THREE.Color(isReal() ? "#fff8ee" : "#fff0cf") }, uB: { value: new THREE.Color("#ff9a3c") }, uO: { value: new THREE.Vector2() },
         },
         blending: THREE.AdditiveBlending,
         transparent: true,
@@ -234,6 +252,7 @@ function Jumbotron() {
   const w = useGame((s) => s.workout);
   const big = useGame((s) => s.boss?.phase);
   const tex = useMemo(() => canvasTexture(768, 400, () => {}), []);
+  useFree(tex);
   useEffect(() => {
     const c = (tex.image as HTMLCanvasElement).getContext("2d")!;
     const f = displayFont();
@@ -280,7 +299,7 @@ function Jumbotron() {
         <group key={i} rotation={[0, (i * Math.PI) / 2, 0]}>
           <mesh position={[0, 0, 1.76]}>
             <planeGeometry args={[3.3, 1.7]} />
-            <meshBasicMaterial map={tex} toneMapped={false} />
+            <meshBasicMaterial map={tex} toneMapped={isReal()} />
           </mesh>
         </group>
       ))}
@@ -288,16 +307,27 @@ function Jumbotron() {
   );
 }
 
-function Picture({ map, p, r = 0, w, h, clear }: { map: THREE.Texture; p: [number, number, number]; r?: number; w: number; h: number; clear?: boolean }) {
+function Picture({ map, p, r = 0, w, h, clear, bright = 1 }: { map: THREE.Texture; p: [number, number, number]; r?: number; w: number; h: number; clear?: boolean; bright?: number }) {
+  // paint on a wall is lit by the room; screens and windows shine by themselves
+  const paint = useMemo(() => (clear && isReal() ? realPaint(map) : null), [clear, map]);
+  useFree(paint);
+  if (paint)
+    return (
+      <mesh position={p} rotation={[0, r, 0]} material={paint} receiveShadow>
+        <planeGeometry args={[w, h]} />
+      </mesh>
+    );
   return (
     <mesh position={p} rotation={[0, r, 0]}>
       <planeGeometry args={[w, h]} />
-      <meshBasicMaterial map={map} toneMapped={false} transparent={clear} />
+      <meshBasicMaterial map={map} toneMapped={isReal()} transparent={clear} color={[bright, bright, bright]} />
     </mesh>
   );
 }
 
 function Signs() {
+  const real = isReal();
+  const letters = real ? paintLetters : paintMural;
   const doors = useMemo(
     () =>
       ROOMS.map((r) => {
@@ -319,11 +349,13 @@ function Signs() {
           w: { p: [r.x1 - 0.23, 2.35, cz], r: -Math.PI / 2, w: 13 },
           e: { p: [r.x0 + 0.23, 2.35, cz], r: Math.PI / 2, w: 13 },
         }[r.open] as { p: [number, number, number]; r: number; w: number };
-        return { id: r.id, door, back, sign: paintMural(name, ZONE_TOON[r.id], TOON.dark, 1024, 210), mural: paintMural(name, TOON.cream, null, 1536, 210) };
+        return { id: r.id, door, back, sign: letters(name, ZONE_TOON[r.id], TOON.dark, 1024, 210), mural: letters(name, real ? "#2a2a2c" : TOON.cream, null, 1536, 210) };
       }),
-    []
+    [letters, real]
   );
-  const lines = useMemo(() => CINEMATIC_LINES.map((t, i) => paintMural(t.replace(".", ""), [TOON.gold, TOON.coral, TOON.teal, TOON.lilac][i], null)), []);
+  useFree(...doors.flatMap((d) => [d.sign, d.mural]));
+  const lines = useMemo(() => CINEMATIC_LINES.map((t, i) => letters(t.replace(".", ""), real ? "#d8d4ca" : [TOON.gold, TOON.coral, TOON.teal, TOON.lilac][i], null)), [letters, real]);
+  useFree(...lines);
   const spots: [number, number, number, number][] = [
     [-17, -31.8, 0, 0], [17, -31.8, 0, 1], [17, 31.8, Math.PI, 2], [-17, 31.8, Math.PI, 3],
   ];
@@ -347,7 +379,8 @@ function Signs() {
 
 function Kiosk({ t }: { t: (typeof TERMINALS)[number] }) {
   const zone = { facility: "cardio", programs: "strength", membership: "recovery", trainers: "weights", contact: "functional", about: "exit" }[t.id];
-  const map = useMemo(() => paintKiosk(t.label, ZONE_TOON[zone], IS_MOBILE), [t.label, zone]);
+  const map = useMemo(() => (isReal() ? paintScreen : paintKiosk)(t.label, ZONE_TOON[zone], IS_MOBILE), [t.label, zone]);
+  useFree(map);
   return (
     <group position={t.position} rotation={[0, t.rotY, 0]}>
       <Picture map={map} p={[0, 1.62, 0.106]} w={1.46} h={1.46} />
@@ -392,7 +425,7 @@ function Spot() {
     () =>
       new THREE.ShaderMaterial({
         vertexShader: `varying float vH; varying vec3 vN,vV; void main(){ vH=uv.y; vec4 m=modelViewMatrix*vec4(position,1.); vN=normalMatrix*normal; vV=-m.xyz; gl_Position=projectionMatrix*m; }`,
-        fragmentShader: `varying float vH; varying vec3 vN,vV; void main(){ float f=abs(dot(normalize(vN),normalize(vV))); gl_FragColor=vec4(vec3(1.,.82,.5)*pow(f,2.)*(.04+.2*vH*vH),1.); }`,
+        fragmentShader: `varying float vH; varying vec3 vN,vV; void main(){ float f=abs(dot(normalize(vN),normalize(vV))); gl_FragColor=vec4(vec3(1.,.82,.5)*pow(f,2.)*(.04+.2*vH*vH)*${isReal() ? ".45" : "1."},1.); }`,
         blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       }),
     []
@@ -407,14 +440,19 @@ function Spot() {
 function Shell({ baked }: { baked: boolean }) {
   const lit = useMemo(() => floorLight(), []);
   const maxTex = useThree((s) => s.gl.capabilities.maxTextureSize);
-  const floor = useMemo(() => paintFloor(IS_MOBILE || maxTex < 4096), [maxTex]);
-  const west = useMemo(() => paintSkyline(11), []);
-  const east = useMemo(() => paintSkyline(29), []);
+  const floor = useMemo(() => (isReal() ? paintRealFloor : paintFloor)(IS_MOBILE || maxTex < 4096), [maxTex]);
+  const west = useMemo(() => (isReal() ? paintRealSkyline : paintSkyline)(11), []);
+  const east = useMemo(() => (isReal() ? paintRealSkyline : paintSkyline)(29), []);
+  const rubber = useMemo(() => (isReal() ? realFloor(floor) : null), [floor]);
+  useFree(floor, west, east, rubber);
+  const bright = isReal() ? 1.05 : 1;
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        {baked ? (
+        {rubber ? (
+          <primitive object={rubber} attach="material" />
+        ) : baked ? (
           <meshBasicMaterial map={floor} color={lit} toneMapped={false} />
         ) : (
           <meshToonMaterial map={floor} gradientMap={toonGradient()} />
@@ -422,10 +460,10 @@ function Shell({ baked }: { baked: boolean }) {
       </mesh>
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, TALL, 0]}>
         <planeGeometry args={[FLOOR_W, FLOOR_D]} />
-        <meshBasicMaterial color="#1b1629" />
+        <meshBasicMaterial color={isReal() ? "#131214" : "#1b1629"} />
       </mesh>
-      <Picture map={west} p={[-37.82, 3.5, 0]} r={Math.PI / 2} w={30} h={5.1} />
-      <Picture map={east} p={[37.82, 3.5, 0]} r={-Math.PI / 2} w={30} h={5.1} />
+      <Picture map={west} p={[-37.82, 3.5, 0]} r={Math.PI / 2} w={30} h={5.1} bright={bright} />
+      <Picture map={east} p={[37.82, 3.5, 0]} r={-Math.PI / 2} w={30} h={5.1} bright={bright} />
     </group>
   );
 }
@@ -440,7 +478,7 @@ export default memo(function GymWorld({ baked }: { baked: boolean }) {
   return (
     <group>
       <Shell baked={baked} />
-      <Fused geo={gym} baked={baked} />
+      <Fused geo={gym} baked={baked} standing />
       <Signs />
       <LooseBars />
       <Jumbotron />

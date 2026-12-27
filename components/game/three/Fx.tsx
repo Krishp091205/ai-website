@@ -8,6 +8,8 @@ import * as THREE from "three";
 import { PROPS } from "../level";
 import { boss, live, set as rhythm } from "../live";
 import { MOTION_PREF, nextStation, useGame } from "../store";
+import { fists } from "./people";
+import { isReal, pigment } from "./real";
 import { INK, TOON, ZONE_TOON } from "./toon";
 
 const N = 90;
@@ -131,10 +133,12 @@ function Waypoint() {
     <group ref={g} visible={false}>
       <mesh ref={gem} material={mat} scale={[1, 1.5, 1]}>
         <octahedronGeometry args={[0.2, 0]} />
-        <mesh scale={1.22}>
-          <octahedronGeometry args={[0.2, 0]} />
-          <meshBasicMaterial color={INK} side={THREE.BackSide} />
-        </mesh>
+        {!isReal() && (
+          <mesh scale={1.22}>
+            <octahedronGeometry args={[0.2, 0]} />
+            <meshBasicMaterial color={INK} side={THREE.BackSide} />
+          </mesh>
+        )}
       </mesh>
       <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.2, 0]} renderOrder={3}>
         <ringGeometry args={[0.86, 1, 36]} />
@@ -144,6 +148,13 @@ function Waypoint() {
   );
 }
 
+/** Links are stretched along z, so the round one has to lie down first. */
+const layDown = (g: THREE.BufferGeometry) => {
+  if (g.userData.flat) return;
+  g.userData.flat = true;
+  g.rotateX(Math.PI / 2);
+};
+
 /** Two heavy ropes, 18 links each, that only whip while someone is on them. */
 function Ropes() {
   const i = PROPS.findIndex((p) => p.kind === "ropes");
@@ -152,6 +163,7 @@ function Ropes() {
   const o = useMemo(() => new THREE.Object3D(), []);
   const amp = useRef(0);
   const L = 18;
+  const real = isReal();
   useFrame(({ clock }, dt) => {
     const m = ref.current;
     if (!m || Math.hypot(live.x - p.position[0], live.z - p.position[2]) > 30) return;
@@ -162,6 +174,16 @@ function Ropes() {
       const w = clock.elapsedTime * (7 + rhythm.effort * 10) - u * 9 + (s > 0 ? Math.PI : 0);
       const hold = amp.current > 0.02 ? 1 - u : 0;
       out.set(s * (0.3 - 0.22 * u), 0.05 + hold * hold * 0.75 + (u * 0.33) * u + Math.max(0, Math.sin(w)) * amp.current * Math.sin(Math.PI * Math.min(1, u + 0.12)), -0.45 - u * 2.95);
+      // in the realistic look the ropes really start in the player's fists
+      if (real && amp.current > 0.02) {
+        const f = s > 0 ? fists.R : fists.L;
+        const dx = f.x - p.position[0], dz = f.z - p.position[2], c = Math.cos(p.rotY), q = Math.sin(p.rotY);
+        const y0 = 0.8 + Math.max(0, Math.sin(clock.elapsedTime * (7 + rhythm.effort * 10) + (s > 0 ? Math.PI : 0))) * amp.current * 0.37;
+        const pull = (1 - u) ** 3 * Math.min(1, amp.current * 8);
+        out.x += (dx * c - dz * q - s * 0.3) * pull;
+        out.y += (f.y - y0) * pull;
+        out.z += (dx * q + dz * c + 0.45) * pull;
+      }
       return out;
     };
     const a = new THREE.Vector3(), b = new THREE.Vector3();
@@ -181,8 +203,17 @@ function Ropes() {
   return (
     <group position={p.position} rotation={[0, p.rotY, 0]}>
       <instancedMesh ref={ref} args={[undefined, undefined, L * 2]} frustumCulled={false}>
-        <boxGeometry args={[0.06, 0.06, 1]} />
-        <meshToonMaterial color={TOON.gold} />
+        {isReal() ? (
+          <>
+            <capsuleGeometry args={[0.03, 1, 4, 10]} onUpdate={layDown} />
+            <meshStandardMaterial color={pigment(TOON.gold)} roughness={0.95} />
+          </>
+        ) : (
+          <>
+            <boxGeometry args={[0.06, 0.06, 1]} />
+            <meshToonMaterial color={TOON.gold} />
+          </>
+        )}
       </instancedMesh>
     </group>
   );
